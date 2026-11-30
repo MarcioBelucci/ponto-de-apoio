@@ -114,7 +114,7 @@ def register_campaign_routes(app):
         changed = update_send_status(db, campaign_id, student_id, status, datetime.now().isoformat(timespec="seconds"))
         db.commit()
         if not changed:
-            flash("Destinatário ou outreach não encontrado, ou outreach arquivado.", "error")
+            flash("Não foi possível alterar a situação: destinatário ou outreach não encontrado, ou aluno ou outreach arquivado.", "error")
             if not campaign_by_id(db, campaign_id):
                 return redirect(url_for("campaigns"))
             return redirect(destination)

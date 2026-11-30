@@ -36,9 +36,13 @@
             <td class="preview-text"><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
             <td><span class="badge {{ student.status }}">{{ {'pending':'Pendente','opened':'Aberto','sent':'Enviado','skip':'Não enviar'}[student.status] }}</span></td>
             <td>
+              {% if student.active %}
               {% if student.phone %}<a class="button primary small" href="whatsapp://send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp</a>{% endif %}
               <form class="inline" method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent"><button class="button small">Marcar enviado</button></form>
               <details class="inline"><summary class="button small">Mais</summary><div class="status-form">{% if student.phone %}<a class="button small" target="whatsapp_outreach" href="https://web.whatsapp.com/send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no Web</a>{% endif %}<form method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button name="status" value="pending">Pendente</button><button name="status" value="opened">Aberto</button><button name="status" value="skip">Não enviar</button></form></div></details>
+              {% else %}
+              <small>Somente histórico. Reative o aluno para habilitar ações.</small>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}
