@@ -30,6 +30,8 @@ Na página **Backup**, baixe periodicamente uma cópia e guarde-a em local segur
 
 Para restaurar, feche o sistema e dê duplo clique em **Restaurar Backup.bat**. Selecione o arquivo de backup, confira o aviso e confirme. O assistente valida o arquivo e guarda uma cópia do banco atual na pasta `data`, com nome iniciado por `antes-da-restauracao-`. Depois, inicie o sistema e confira os dados. A restauração volta os dados ao momento da criação do backup; alterações posteriores não estarão nele. Se precisar voltar à cópia anterior, repita o processo escolhendo essa cópia.
 
+O inicializador e o restaurador usam uma trava compartilhada para evitar acesso simultâneo ao banco. Feche uma operação antes de iniciar a outra. Essa proteção se aplica aos arquivos `Iniciar Ponto de Apoio.bat`, `python iniciar.py`, `python app.py` e `Restaurar Backup.bat`; servidores ou scripts próprios que acessem o banco precisam estar fechados durante a restauração.
+
 ## Como usar
 
 - Importe uma planilha `.xlsx` ou `.csv` com os nomes dos alunos e, opcionalmente, telefones e e-mails. Selecione as colunas na prévia. Para o WhatsApp, inclua o código do país; ele não é acrescentado nem verificado automaticamente. O sufixo decimal `.0` de números inteiros é removido. Linhas com caracteres inválidos no telefone ou e-mail inválido são informadas e ignoradas. Nomes já ativos são ignorados sem alterar seus cadastros.

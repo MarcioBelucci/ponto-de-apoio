@@ -7,6 +7,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from ponto_apoio.restore_backup import reserve_port, restore_backup, validate_backup
+from ponto_apoio.instance_lock import InstanceBusyError, instance_lock
 
 
 def main():
@@ -16,7 +17,7 @@ def main():
     try:
         if not current.is_file():
             raise ValueError("O banco atual não foi encontrado. Inicie o sistema uma vez antes de restaurar.")
-        with reserve_port():
+        with instance_lock(), reserve_port():
             selected = filedialog.askopenfilename(
                 title="Selecione o backup do Ponto de Apoio",
                 filetypes=[("Banco SQLite", "*.db"), ("Todos os arquivos", "*.*")],
@@ -37,7 +38,7 @@ def main():
                 return
             previous = restore_backup(selected_path, current)
         messagebox.showinfo("Restauração concluída", f"O backup foi restaurado.\n\nA cópia dos dados anteriores está em:\n{previous}\n\nVocê já pode iniciar o Ponto de Apoio.")
-    except (ValueError, OSError, sqlite3.Error, TimeoutError) as error:
+    except (InstanceBusyError, ValueError, OSError, sqlite3.Error, TimeoutError) as error:
         messagebox.showerror("Não foi possível restaurar", str(error))
     finally:
         root.destroy()
