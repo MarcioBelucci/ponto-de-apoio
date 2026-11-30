@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -52,6 +53,7 @@ class ImportTests(unittest.TestCase):
     def test_expired_and_invalid_file(self):
         self.upload()
         self.db.execute("UPDATE pending_imports SET created_at=datetime('now', '-2 days')")
+        self.db.commit()
         response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0'})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 0)
@@ -76,6 +78,47 @@ class ImportTests(unittest.TestCase):
         self.upload(b'Nome,Telefone,Email\nAna Silva,5511999999999,novo@example.org\n')
         self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0', 'phone_column': '1', 'email_column': '2'})
         self.assertEqual(tuple(self.db.execute('SELECT phone, email FROM students').fetchone()), ('5511888888888', 'antigo@example.org'))
+
+    def test_contact_review_preserves_filled_fields_and_skips_ambiguous_names(self):
+        self.db.executemany("INSERT INTO students (full_name, first_name, phone) VALUES (?, ?, ?)",
+                            [('Ana Silva', 'Ana', '123'), ('Bia Lima', 'Bia', ''),
+                             ('Bia Lima', 'Bia', ''), ('Carla Souza', 'Carla', '')])
+        self.db.commit()
+        self.upload(b'Nome,Telefone,Email\nana  silva,456,ana@example.org\nBia Lima,789,\n'
+                    b'Carla Souza,123,\nCarla Souza,456,\nNovo Aluno,,\n')
+        response = self.client.post('/import/confirm', data={
+            '_csrf_token': 'token', 'name_column': '0', 'phone_column': '1', 'email_column': '2',
+            'update_contacts': 'yes',
+        })
+        self.assertIn(b'E-mail: ana@example.org', response.data)
+        self.assertIn(b'repetido na planilha', response.data)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 4)
+        self.assertFalse(self.db.execute("SELECT email FROM students WHERE first_name='Ana'").fetchone()[0])
+        review_id = re.search(rb'name="review_id" value="([^"]+)"', response.data)[1].decode()
+        response = self.client.post('/import/confirm', data={
+            '_csrf_token': 'token', 'apply_review': 'yes', 'review_id': review_id,
+        }, follow_redirects=True)
+        self.assertIn(b'1 cadastro(s) atualizado(s)', response.data)
+        rows = self.db.execute('SELECT phone, email FROM students ORDER BY id').fetchall()
+        self.assertEqual([tuple(row) for row in rows],
+                         [('123', 'ana@example.org'), ('', None), ('', None), ('', None), ('', '')])
+
+    def test_contact_review_requires_confirmation_again_after_a_student_changes(self):
+        self.db.execute("INSERT INTO students (full_name, first_name) VALUES ('Ana Silva', 'Ana')")
+        self.db.commit()
+        self.upload(b'Nome,Telefone\nAna Silva,123\nNovo Aluno,456\n')
+        response = self.client.post('/import/confirm', data={
+            '_csrf_token': 'token', 'name_column': '0', 'phone_column': '1', 'update_contacts': 'yes',
+        })
+        review_id = re.search(rb'name="review_id" value="([^"]+)"', response.data)[1].decode()
+        self.db.execute("UPDATE students SET phone='789'")
+        self.db.commit()
+        response = self.client.post('/import/confirm', data={
+            '_csrf_token': 'token', 'apply_review': 'yes', 'review_id': review_id,
+        })
+        self.assertIn(b'Os cadastros mudaram', response.data)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 1)
+        self.assertEqual(self.db.execute('SELECT phone FROM students').fetchone()[0], '789')
 
     def test_xlsx_and_column_validation(self):
         book = Workbook()
@@ -138,21 +181,23 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_report_lists_all_skipped_rows_and_downloads_csv(self):
-        content = 'Nome,Telefone\n' + ''.join(f'Aluno {i},inválido\n' for i in range(25))
+        content = 'Nome,Telefone\n' + ''.join(f'Aluno {i},inválido\n' for i in range(30))
         self.upload(content.encode('utf-8'))
         response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0', 'phone_column': '1'}, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn('0 aluno(s) adicionado(s) · 25 linha(s) ignorada(s)'.encode(), response.data)
+        self.assertIn('0 aluno(s) adicionado(s) · 30 linha(s) ignorada(s)'.encode(), response.data)
         self.assertIn('Linha 26: telefone inválido'.encode(), response.data)
+        self.assertIn(b'primeiras 25 de 30', response.data)
+        self.assertNotIn(b'Linha 27:', response.data)
         self.assertNotIn(b'Aluno 24', response.data)
         download = self.client.get('/import/report/download')
         self.assertEqual(download.status_code, 200)
         self.assertIn('attachment', download.headers['Content-Disposition'])
         csv_rows = list(csv.reader(io.StringIO(download.data.decode('utf-8-sig')), delimiter=';'))
-        self.assertEqual(csv_rows[-1][0], '26')
+        self.assertEqual(csv_rows[-1][0], '31')
         self.assertIn('telefone inválido', csv_rows[-1][1])
         self.assertEqual(download.headers['Cache-Control'], 'no-store')
-        self.assertEqual(len(download.data.decode('utf-8-sig').splitlines()), 26)
+        self.assertEqual(len(download.data.decode('utf-8-sig').splitlines()), 31)
         other = self.app.test_client().get('/import/report/download')
         self.assertEqual(other.status_code, 302)
 
@@ -165,6 +210,24 @@ class ImportTests(unittest.TestCase):
         self.assertIn('Linha 5: nome já cadastrado'.encode(), response.data)
         self.assertIn('Linha 6: telefone inválido'.encode(), response.data)
         self.assertEqual(self.db.execute('SELECT full_name FROM students').fetchone()[0], 'Ana Silva')
+
+    def test_xlsx_empty_rows_are_omitted_from_report(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(['Nome', 'Telefone'])
+        sheet.append(['Ana Silva', None])
+        sheet.append(['   ', None])
+        sheet.append([None, '123'])
+        sheet['A1000'].number_format = '@'
+        file = io.BytesIO()
+        book.save(file)
+        self.assertEqual(self.upload(file.getvalue(), 'alunos.xlsx').status_code, 200)
+        response = self.client.post('/import/confirm', data={
+            '_csrf_token': 'token', 'name_column': '0', 'phone_column': '1',
+        }, follow_redirects=True)
+        self.assertIn('1 aluno(s) adicionado(s) · 1 linha(s) ignorada(s)'.encode(), response.data)
+        self.assertIn('Linha 4: nome não informado'.encode(), response.data)
+        self.assertNotIn(b'Linha 1000:', response.data)
 
     def test_report_expiration_and_success_without_skipped_rows(self):
         self.upload()

@@ -1,14 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}Resultado da importação · Ponto de Apoio{% endblock %}
 {% block content %}
-  <div class="page-heading"><div><p class="eyebrow">Base de contatos</p><h1>Resultado da importação</h1><p>{{ report.added }} aluno(s) adicionado(s) · {{ report.skipped }} linha(s) ignorada(s)</p></div></div>
+  <div class="page-heading"><div><p class="eyebrow">Base de contatos</p><h1>Resultado da importação</h1><p>{{ report.added }} aluno(s) adicionado(s){% if updated %} · {{ updated }} cadastro(s) atualizado(s){% endif %} · {{ report.skipped }} linha(s) ignorada(s)</p></div></div>
   <section class="panel">
     {% if details %}
       <h2>Linhas ignoradas</h2>
       <p>Confira os motivos abaixo. As linhas indicadas correspondem à planilha enviada, incluindo o cabeçalho.</p>
       <p>O relatório fica disponível nesta sessão por até 24 horas. Baixe-o se precisar consultá-lo depois.</p>
       <a class="button" href="{{ url_for('download_import_report') }}">Baixar relatório CSV</a>
-      <ul>{% for detail in details %}<li>{{ detail }}</li>{% endfor %}</ul>
+      {% set visible_limit = 25 %}
+      {% if details|length > visible_limit %}
+        <p>Exibindo as primeiras {{ visible_limit }} de {{ details|length }} linhas ignoradas. O CSV contém a lista completa.</p>
+      {% endif %}
+      <ul>{% for detail in details[:visible_limit] %}<li>{{ detail }}</li>{% endfor %}</ul>
     {% else %}
       <p>Nenhuma linha foi ignorada.</p>
     {% endif %}

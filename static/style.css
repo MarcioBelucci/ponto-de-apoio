@@ -292,6 +292,12 @@ select {
 }
 
 
+input[name="update_contacts"] {
+  display: inline-block;
+  width: auto;
+  margin: 0 0.3rem 0 0;
+}
+
 textarea {
   resize: vertical;
 }

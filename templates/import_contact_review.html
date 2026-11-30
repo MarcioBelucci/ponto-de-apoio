@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Revisar atualizações · Ponto de Apoio{% endblock %}
+{% block content %}
+  <div class="page-heading"><div><h1>Revisar atualizações</h1>
+    <p>{{ review.added }} aluno(s) novo(s) · {{ review.updates|length }} cadastro(s) a atualizar · {{ review.skipped }} linha(s) a ignorar</p>
+  </div></div>
+  <section class="panel">
+    {% if review.updates %}
+      <h2>Contatos a preencher</h2>
+      <ul>
+        {% for student_id, name, phone, email in review.updates %}
+          <li><strong>{{ name }}</strong>{% if phone %} · Telefone: {{ phone }}{% endif %}{% if email %} · E-mail: {{ email }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if review.errors %}
+      <details><summary>Ver linhas a ignorar</summary>
+        <ul>{% for error in review.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+    <form method="post" action="{{ url_for('confirm_import') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="apply_review" value="yes">
+      <input type="hidden" name="review_id" value="{{ review.id }}">
+      <button class="button primary">Confirmar importação</button>
+      <a class="button" href="{{ url_for('import_students') }}">Cancelar</a>
+    </form>
+  </section>
+{% endblock %}

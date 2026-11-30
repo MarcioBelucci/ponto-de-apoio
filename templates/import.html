@@ -13,9 +13,11 @@
         <label>Coluna de nomes<select name="name_column" required><option value="">Selecione a coluna</option>{% for header in headers %}<option value="{{ loop.index0 }}" {% if selected.get('name') == loop.index0|string %}selected{% endif %}>{{ header }}</option>{% endfor %}</select></label>
         <label>Coluna de telefones (opcional)<select name="phone_column"><option value="">Não importar</option>{% for header in headers %}<option value="{{ loop.index0 }}" {% if selected.get('phone') == loop.index0|string %}selected{% endif %}>{{ header }}</option>{% endfor %}</select></label>
         <label>Coluna de e-mails (opcional)<select name="email_column"><option value="">Não importar</option>{% for header in headers %}<option value="{{ loop.index0 }}" {% if selected.get('email') == loop.index0|string %}selected{% endif %}>{{ header }}</option>{% endfor %}</select></label>
-        <p class="hint">Para usar o WhatsApp, inclua o código do país nos telefones. Após escolher a coluna de telefones, a prévia remove o sufixo decimal .0 quando presente. O código do país não é adicionado nem verificado automaticamente. Linhas com dados inválidos ou com nome igual ao de aluno arquivado serão ignoradas e informadas. Alunos ativos com o mesmo nome não serão alterados.</p>
+        <label><input type="checkbox" name="update_contacts" value="yes" {% if update_contacts %}checked{% endif %}> Preencher telefones e e-mails em branco de alunos já cadastrados</label>
+        <p class="hint">Com essa opção, você confere as atualizações antes de importar. Contatos já preenchidos serão preservados. Linhas com dados inválidos ou com nome igual ao de aluno arquivado serão ignoradas e informadas.</p>
+        <p class="hint">Para usar o WhatsApp, inclua o código do país nos telefones. A prévia remove o sufixo decimal .0 na coluna selecionada.</p>
         <div class="preview"><table><thead><tr>{% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in preview[:10] %}<tr>{% for cell in row %}<td data-original="{{ cell }}">{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-        <button class="button primary">Importar alunos</button> <a class="button" href="{{ url_for('import_students') }}">Cancelar</a>
+        <button class="button primary" id="import-submit">Importar alunos</button> <a class="button" href="{{ url_for('import_students') }}">Cancelar</a>
       </form>
     </section>
     <script>
@@ -32,6 +34,13 @@
       }
       phoneColumn.addEventListener('change', updatePhonePreview);
       updatePhonePreview();
+      const updateContacts = document.querySelector('input[name="update_contacts"]');
+      const importSubmit = document.getElementById('import-submit');
+      function updateImportButton() {
+        importSubmit.textContent = updateContacts.checked ? 'Revisar atualizações' : 'Importar alunos';
+      }
+      updateContacts.addEventListener('change', updateImportButton);
+      updateImportButton();
     </script>
   {% endif %}
 {% endblock %}
