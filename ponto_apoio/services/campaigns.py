@@ -81,8 +81,9 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
             sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END
         WHERE campaign_id=? AND student_id=?
           AND EXISTS (SELECT 1 FROM campaigns WHERE id=? AND archived_at IS NULL)
+          AND EXISTS (SELECT 1 FROM students WHERE id=? AND active=1)
         """,
-        (status, status, timestamp, status, timestamp, campaign_id, student_id, campaign_id),
+        (status, status, timestamp, status, timestamp, campaign_id, student_id, campaign_id, student_id),
     )
     return cursor.rowcount > 0
 

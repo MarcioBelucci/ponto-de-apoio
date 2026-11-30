@@ -60,6 +60,29 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertIn(b'flash error', response.data)
         self.assertEqual(self.db.execute('SELECT status FROM sends WHERE campaign_id=? AND student_id=?', (self.campaign, student)).fetchone()[0], 'pending')
 
+    def test_archived_student_has_read_only_history_until_reactivated(self):
+        student = self.db.execute("SELECT id FROM students WHERE full_name='Com Telefone'").fetchone()[0]
+        self.db.execute("UPDATE sends SET status='sent', sent_at='2026-11-27T10:00:00' WHERE campaign_id=? AND student_id=?", (self.campaign, student))
+        self.db.execute("UPDATE students SET active=0, archived_at='2026-11-27' WHERE id=?", (student,))
+        self.db.commit()
+        response = self.client.get(f'/campaigns/{self.campaign}?q=Com+Telefone')
+        self.assertIn(b'Aluno arquivado', response.data)
+        self.assertIn(b'Somente hist', response.data)
+        self.assertNotIn(b'whatsapp://', response.data)
+        self.assertNotIn(b'Abrir no Web', response.data)
+        self.assertNotIn(b'Marcar enviado', response.data)
+        self.assertNotIn(f'/students/{student}/status'.encode(), response.data)
+        response = self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='pending')
+        self.assertIn(b'flash error', response.data)
+        row = self.db.execute('SELECT status, sent_at FROM sends WHERE campaign_id=? AND student_id=?', (self.campaign, student)).fetchone()
+        self.assertEqual(tuple(row), ('sent', '2026-11-27T10:00:00'))
+        self.post(f'/students/{student}/restore')
+        response = self.client.get(f'/campaigns/{self.campaign}?q=Com+Telefone')
+        self.assertIn(b'whatsapp://', response.data)
+        self.assertIn(b'Marcar enviado', response.data)
+        response = self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='pending')
+        self.assertIn(b'flash success', response.data)
+
 
 if __name__ == '__main__':
     unittest.main()
