@@ -12,6 +12,7 @@ class BackupTests(unittest.TestCase):
         source.executescript(SCHEMA)
         source.execute("INSERT INTO students (full_name, first_name) VALUES ('Ana Silva', 'Ana')")
         source.execute("INSERT INTO pending_imports (token, rows_json) VALUES ('secret', '[]')")
+        source.execute("INSERT INTO import_reports (token, added, skipped, details_json) VALUES ('report', 1, 1, '[]')")
         source.commit()
         try:
             with patch('ponto_apoio.init_database'):
@@ -30,7 +31,9 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual(copy.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
                 self.assertEqual(copy.execute('SELECT full_name FROM students').fetchone()[0], 'Ana Silva')
                 self.assertEqual(copy.execute('SELECT COUNT(*) FROM pending_imports').fetchone()[0], 0)
+                self.assertEqual(copy.execute('SELECT COUNT(*) FROM import_reports').fetchone()[0], 0)
                 self.assertEqual(source.execute('SELECT COUNT(*) FROM pending_imports').fetchone()[0], 1)
+                self.assertEqual(source.execute('SELECT COUNT(*) FROM import_reports').fetchone()[0], 1)
             finally:
                 copy.close()
         finally:

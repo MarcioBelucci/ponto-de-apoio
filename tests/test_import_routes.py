@@ -1,3 +1,4 @@
+import csv
 import io
 import sqlite3
 import unittest
@@ -135,6 +136,44 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT full_name FROM students').fetchone()[0], 'Silva, Ana')
         response = self.upload(b'Nome;Telefone,Email\nAna;123,ana@example.org\n', separator='semicolon')
         self.assertEqual(response.status_code, 200)
+
+    def test_report_lists_all_skipped_rows_and_downloads_csv(self):
+        content = 'Nome,Telefone\n' + ''.join(f'Aluno {i},inválido\n' for i in range(25))
+        self.upload(content.encode('utf-8'))
+        response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0', 'phone_column': '1'}, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('0 aluno(s) adicionado(s) · 25 linha(s) ignorada(s)'.encode(), response.data)
+        self.assertIn('Linha 26: telefone inválido'.encode(), response.data)
+        self.assertNotIn(b'Aluno 24', response.data)
+        download = self.client.get('/import/report/download')
+        self.assertEqual(download.status_code, 200)
+        self.assertIn('attachment', download.headers['Content-Disposition'])
+        csv_rows = list(csv.reader(io.StringIO(download.data.decode('utf-8-sig')), delimiter=';'))
+        self.assertEqual(csv_rows[-1][0], '26')
+        self.assertIn('telefone inválido', csv_rows[-1][1])
+        self.assertEqual(download.headers['Cache-Control'], 'no-store')
+        self.assertEqual(len(download.data.decode('utf-8-sig').splitlines()), 26)
+        other = self.app.test_client().get('/import/report/download')
+        self.assertEqual(other.status_code, 302)
+
+    def test_report_shows_missing_and_duplicate_names_and_physical_lines(self):
+        content = b'Nome,Telefone\n"Ana\nSilva",123\n,123\n"Ana Silva",123\nBia,abc\n'
+        self.upload(content)
+        response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0', 'phone_column': '1'}, follow_redirects=True)
+        self.assertIn('1 aluno(s) adicionado(s) · 3 linha(s) ignorada(s)'.encode(), response.data)
+        self.assertIn('Linha 4: nome não informado'.encode(), response.data)
+        self.assertIn('Linha 5: nome já cadastrado'.encode(), response.data)
+        self.assertIn('Linha 6: telefone inválido'.encode(), response.data)
+        self.assertEqual(self.db.execute('SELECT full_name FROM students').fetchone()[0], 'Ana Silva')
+
+    def test_report_expiration_and_success_without_skipped_rows(self):
+        self.upload()
+        response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0'}, follow_redirects=True)
+        self.assertIn('Nenhuma linha foi ignorada'.encode(), response.data)
+        self.db.execute("UPDATE import_reports SET created_at=datetime('now', '-2 days')")
+        self.db.commit()
+        self.assertEqual(self.client.get('/import/report').status_code, 302)
+        self.assertEqual(self.client.get('/import/report/download').status_code, 302)
 
 
 if __name__ == '__main__':
