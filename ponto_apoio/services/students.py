@@ -179,12 +179,55 @@ def merge_students(db, source_id, target_id):
     return True
 
 
-def read_sheet(upload):
+def read_sheet(upload, csv_separator="auto"):
     """Lê uma planilha CSV ou XLSX enviada pelo usuário."""
     filename = upload.filename.lower()
     raw = upload.read()
     if filename.endswith(".csv"):
-        return list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+        text = raw.decode("utf-8-sig")
+        separators = {"comma": ",", "semicolon": ";", "tab": "\t"}
+        if csv_separator not in ("auto", *separators):
+            raise ValueError("Selecione um separador CSV válido.")
+        try:
+            if csv_separator == "auto":
+                possible = []
+                for separator in separators.values():
+                    try:
+                        parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                    except csv.Error:
+                        continue
+                    if parsed and len(parsed[0]) > 1:
+                        possible.append(parsed)
+                if len(possible) > 1:
+                    raise ValueError("O separador do CSV é ambíguo. Selecione vírgula, ponto e vírgula ou tabulação.")
+                rows = possible[0] if possible else list(csv.reader(io.StringIO(text, newline=""), strict=True))
+                if not possible:
+                    # Em uma planilha de uma coluna, separadores não citados podem
+                    # indicar que o cabeçalho e os dados foram exportados de modos diferentes.
+                    for separator in separators.values():
+                        try:
+                            candidate = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                        except csv.Error:
+                            continue
+                        if any(len(row) > 1 for row in candidate):
+                            raise ValueError("O CSV parece ter separadores inconsistentes. Confira o arquivo ou escolha o separador correto.")
+            else:
+                rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=separators[csv_separator], strict=True))
+                if rows and len(rows[0]) == 1:
+                    for separator in separators.values():
+                        if separator == separators[csv_separator]:
+                            continue
+                        try:
+                            alternative = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                        except csv.Error:
+                            continue
+                        if alternative and len(alternative[0]) > 1 and all(len(row) <= len(alternative[0]) for row in alternative):
+                            raise ValueError("O separador escolhido gerou uma coluna, mas outro separador parece mais adequado. Confira e tente novamente.")
+            if rows and any(len(row) > len(rows[0]) for row in rows[1:]):
+                raise ValueError("O CSV contém linhas com mais colunas que o cabeçalho. Confira o separador e o conteúdo.")
+            return rows
+        except csv.Error as error:
+            raise ValueError("O CSV está malformado. Confira as aspas e o separador do arquivo.") from error
     if filename.endswith(".xlsx"):
         workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
         return [list(row) for row in workbook.active.iter_rows(values_only=True)]

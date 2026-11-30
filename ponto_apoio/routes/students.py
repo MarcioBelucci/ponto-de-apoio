@@ -161,8 +161,14 @@ def register_student_routes(app):
             flash("Escolha uma planilha para importar.", "error")
             return redirect(url_for("import_students"))
         try:
-            rows = read_sheet(upload)
-        except (ValueError, UnicodeDecodeError, InvalidFileException, BadZipFile, OSError, KeyError):
+            rows = read_sheet(upload, request.form.get("csv_separator", "auto"))
+        except UnicodeDecodeError:
+            flash("Não foi possível ler o CSV. Salve-o em UTF-8 e tente novamente.", "error")
+            return redirect(url_for("import_students"))
+        except ValueError as error:
+            flash(str(error), "error")
+            return redirect(url_for("import_students"))
+        except (InvalidFileException, BadZipFile, OSError, KeyError):
             flash("Não foi possível ler a planilha. Verifique o arquivo CSV ou XLSX.", "error")
             return redirect(url_for("import_students"))
         if not rows or not rows[0]:

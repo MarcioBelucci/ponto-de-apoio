@@ -26,8 +26,8 @@ class ImportTests(unittest.TestCase):
         self.patch_db.stop()
         self.db.close()
 
-    def upload(self, content=b'Nome\nAna Silva\nBruno Souza\n', filename='alunos.csv'):
-        return self.client.post('/import', data={'_csrf_token': 'token', 'file': (io.BytesIO(content), filename)})
+    def upload(self, content=b'Nome\nAna Silva\nBruno Souza\n', filename='alunos.csv', separator='auto'):
+        return self.client.post('/import', data={'_csrf_token': 'token', 'csv_separator': separator, 'file': (io.BytesIO(content), filename)})
 
     def test_import_uses_server_copy_and_cannot_repeat(self):
         response = self.upload()
@@ -97,6 +97,44 @@ class ImportTests(unittest.TestCase):
         rows = self.db.execute('SELECT full_name, phone FROM students ORDER BY full_name').fetchall()
         self.assertEqual([tuple(row) for row in rows], [('Ana Silva', '5519991604470'), ('Bruno Souza', '19991604470')])
         self.assertIn('Linha 4: telefone inválido'.encode(), response.data)
+
+    def test_semicolon_and_tab_are_detected_and_imported(self):
+        for delimiter in (';', '\t', ','):
+            with self.subTest(delimiter=repr(delimiter)):
+                content = f'Nome{delimiter}Telefone{delimiter}Email\n"Ana, Silva"{delimiter}5511999999999{delimiter}ana@example.org\n'.encode()
+                response = self.upload(content)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b'Telefone', response.data)
+                self.assertIn(b'ana@example.org', response.data)
+                response = self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0', 'phone_column': '1', 'email_column': '2'})
+                self.assertEqual(response.status_code, 302)
+                row = self.db.execute("SELECT full_name, phone, email FROM students").fetchone()
+                self.assertEqual(tuple(row), ('Ana, Silva', '5511999999999', 'ana@example.org'))
+                self.db.execute('DELETE FROM students')
+                self.db.commit()
+
+    def test_ambiguous_inconsistent_and_wrong_separator_are_rejected(self):
+        cases = [
+            (b'Nome;Telefone,Email\nAna;123,ana@example.org\n', 'auto'),
+            (b'Nome\nAna;123\n', 'auto'),
+            (b'Nome;Telefone\nAna;123\n', 'comma'),
+            (b'Nome;Telefone\nAna;123;extra\n', 'auto'),
+            (b'Nome,Telefone\n"Ana,123\n', 'auto'),
+        ]
+        for content, separator in cases:
+            with self.subTest(content=content):
+                response = self.upload(content, separator=separator)
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 0)
+                self.assertEqual(self.db.execute('SELECT COUNT(*) FROM pending_imports').fetchone()[0], 0)
+
+    def test_single_column_and_manual_selection(self):
+        response = self.upload(b'Nome\n"Silva, Ana"\n')
+        self.assertEqual(response.status_code, 200)
+        self.client.post('/import/confirm', data={'_csrf_token': 'token', 'name_column': '0'})
+        self.assertEqual(self.db.execute('SELECT full_name FROM students').fetchone()[0], 'Silva, Ana')
+        response = self.upload(b'Nome;Telefone,Email\nAna;123,ana@example.org\n', separator='semicolon')
+        self.assertEqual(response.status_code, 200)
 
 
 if __name__ == '__main__':
