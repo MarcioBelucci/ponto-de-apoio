@@ -12,13 +12,39 @@
   <a class="skip-link" href="#main-content">Ir para o conteúdo principal</a>
   <header class="site-header">
     <a class="brand" href="{{ url_for('dashboard') }}">Ponto de Apoio <span>MLP</span></a>
-    <nav aria-label="Navegação principal">
+    <button class="menu-toggle" type="button" aria-controls="main-nav" aria-expanded="false" hidden><span aria-hidden="true">☰</span> Menu</button>
+    <nav id="main-nav" aria-label="Navegação principal">
       <a href="{{ url_for('dashboard') }}">Início</a>
       <a href="{{ url_for('students') }}">Alunos</a>
       <a href="{{ url_for('campaigns') }}">Outreaches</a>
       <a href="{{ url_for('import_students') }}">Importar planilha</a>
       <a href="{{ url_for('backup_page') }}">Backup</a>
     </nav>
+    <script>
+      const menuToggle = document.querySelector('.menu-toggle');
+      const mainNav = document.getElementById('main-nav');
+      const mobileNav = window.matchMedia('(max-width: 720px)');
+
+      function setMenu(open) {
+        menuToggle.setAttribute('aria-expanded', String(open));
+        mainNav.hidden = mobileNav.matches && !open;
+      }
+
+      function updateNavigation() {
+        menuToggle.hidden = !mobileNav.matches;
+        setMenu(false);
+      }
+
+      menuToggle.addEventListener('click', () => setMenu(mainNav.hidden));
+      menuToggle.closest('header').addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') {
+          setMenu(false);
+          menuToggle.focus();
+        }
+      });
+      mobileNav.addEventListener('change', updateNavigation);
+      updateNavigation();
+    </script>
   </header>
   <main id="main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}

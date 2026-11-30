@@ -26,16 +26,17 @@
       <button class="button">Filtrar</button> <a class="button" href="{{ url_for('campaign_detail', campaign_id=campaign.id) }}">Limpar filtros</a>
     </form>
     {% if students %}
-    <table>
-      <thead><tr><th scope="col">Aluno</th><th scope="col">Prévia</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
-      <tbody>
+    <table class="recipient-table" role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Aluno</th><th scope="col" role="columnheader">Prévia</th><th scope="col" role="columnheader">Situação</th><th scope="col" role="columnheader">Ações</th></tr></thead>
+      <tbody role="rowgroup">
         {% for student in students %}
           {% set text = campaign.message_template.replace('{nome}', student.first_name) %}
-          <tr>
-            <td><strong>{{ student.full_name }}</strong>{% if not student.active %} <span class="badge">Aluno arquivado</span>{% endif %}<br><small>{{ student.phone or 'Telefone pendente' }}</small>{% if not student.active %}<br><a href="{{ url_for('student_history_page', student_id=student.id) }}">Consultar histórico</a> · <a href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}</td>
-            <td class="preview-text"><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
-            <td><span class="badge {{ student.status }}">{{ {'pending':'Pendente','opened':'Aberto','sent':'Enviado','skip':'Não enviar'}[student.status] }}</span></td>
-            <td>
+          <tr role="row">
+            <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong>{% if not student.active %} <span class="badge">Aluno arquivado</span>{% endif %}<br><small>{{ student.phone or 'Telefone pendente' }}</small>{% if not student.active %}<br><a href="{{ url_for('student_history_page', student_id=student.id) }}">Consultar histórico</a> · <a href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}</td>
+            <td class="preview-text" role="cell"><span class="recipient-label" aria-hidden="true">Prévia</span><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
+            <td role="cell"><span class="recipient-label" aria-hidden="true">Situação</span><span class="badge {{ student.status }}">{{ {'pending':'Pendente','opened':'Aberto','sent':'Enviado','skip':'Não enviar'}[student.status] }}</span></td>
+            <td role="cell">
+              <span class="recipient-label" aria-hidden="true">Ações</span>
               {% if student.active %}
               {% if student.phone %}<a class="button primary small" href="whatsapp://send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp</a>{% endif %}
               <form class="inline" method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent"><button class="button small">Marcar enviado</button></form>
