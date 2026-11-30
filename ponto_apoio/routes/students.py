@@ -196,8 +196,10 @@ def register_student_routes(app):
     def confirm_import():
         token = session.get("pending_import")
         db = get_db()
+        db.execute("BEGIN IMMEDIATE")
         pending = db.execute("SELECT rows_json FROM pending_imports WHERE token=? AND created_at >= datetime('now', '-1 day')", (token,)).fetchone() if token else None
         if not pending:
+            db.rollback()
             session.pop("pending_import", None)
             flash("A importação expirou ou já foi concluída. Envie a planilha novamente.", "error")
             return redirect(url_for("import_students"))
@@ -205,7 +207,15 @@ def register_student_routes(app):
         # Importações iniciadas antes desta atualização podem conter uma lista simples.
         rows = payload["rows"] if isinstance(payload, dict) else payload
         line_numbers = payload.get("line_numbers") if isinstance(payload, dict) else None
-        selections = {field: request.form.get(f"{field}_column", "") for field in ("name", "phone", "email")}
+        review = payload.get("contact_review") if isinstance(payload, dict) else None
+        apply_review = request.form.get("apply_review") == "yes"
+        if apply_review and not review:
+            db.rollback()
+            flash("Confira as atualizações antes de confirmar.", "error")
+            return redirect(url_for("import_students"))
+        selections = (review["selections"] if apply_review else
+                      {field: request.form.get(f"{field}_column", "") for field in ("name", "phone", "email")})
+        update_contacts = apply_review or request.form.get("update_contacts") == "yes"
         try:
             indexes = {field: (int(value) if value != "" else None) for field, value in selections.items()}
             chosen = [index for index in indexes.values() if index is not None]
@@ -214,13 +224,33 @@ def register_student_routes(app):
         except (ValueError, TypeError):
             flash("Escolha a coluna de nomes e use colunas diferentes e válidas para telefone e e-mail.", "error")
             headers = [str(value or f"Coluna {index + 1}") for index, value in enumerate(rows[0])]
-            return render_template("import.html", preview=rows[1:51], headers=headers, selections=selections), 400
+            db.rollback()
+            return render_template("import.html", preview=rows[1:51], headers=headers,
+                                   selections=selections, update_contacts=update_contacts), 400
+        import_args = (db, rows[1:], indexes["name"], indexes["phone"], indexes["email"])
+        source_lines = line_numbers[1:] if line_numbers is not None else None
+        if update_contacts:
+            updates, review_errors = [], []
+            added, skipped = import_students(*import_args, review_errors, source_lines,
+                                             contact_updates=updates, preview=True)
+            current_review = {"selections": selections, "updates": updates, "added": added,
+                              "skipped": skipped, "errors": review_errors}
+            if (not apply_review or request.form.get("review_id") != review.get("id")
+                    or any(review.get(key) != value for key, value in current_review.items())):
+                if apply_review:
+                    flash("Os cadastros mudaram desde a prévia. Confira o resultado atualizado.", "error")
+                current_review["id"] = secrets.token_urlsafe(32)
+                payload = {"rows": rows, "line_numbers": line_numbers, "contact_review": current_review}
+                db.execute("UPDATE pending_imports SET rows_json=? WHERE token=?", (json.dumps(payload), token))
+                db.commit()
+                return render_template("import_contact_review.html", review=current_review)
         errors = []
-        added, skipped = import_students(db, rows[1:], indexes["name"], indexes["phone"], indexes["email"], errors,
-                                         line_numbers[1:] if line_numbers is not None else None)
+        updates = [] if update_contacts else None
+        added, skipped = import_students(*import_args, errors, source_lines, contact_updates=updates)
         report_token = secrets.token_urlsafe(32)
         db.execute("INSERT INTO import_reports (token, added, skipped, details_json) VALUES (?, ?, ?, ?)",
-                   (report_token, added, skipped, json.dumps(errors, ensure_ascii=False)))
+                   (report_token, added, skipped,
+                    json.dumps({"errors": errors, "updated": len(updates or [])}, ensure_ascii=False)))
         db.execute("DELETE FROM pending_imports WHERE token=?", (token,))
         db.commit()
         session.pop("pending_import", None)
@@ -241,8 +271,10 @@ def register_student_routes(app):
         if not report:
             flash("O relatório não está disponível ou expirou. Faça uma nova importação.", "error")
             return redirect(url_for("import_students"))
+        details = json.loads(report["details_json"])
         response = app.make_response(render_template("import_report.html", report=report,
-                                                     details=json.loads(report["details_json"])))
+                                                     details=details["errors"] if isinstance(details, dict) else details,
+                                                     updated=details["updated"] if isinstance(details, dict) else 0))
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -255,7 +287,8 @@ def register_student_routes(app):
         output = io.StringIO(newline="")
         writer = csv.writer(output, delimiter=";")
         writer.writerow(["Linha", "Motivo"])
-        for detail in json.loads(report["details_json"]):
+        details = json.loads(report["details_json"])
+        for detail in details["errors"] if isinstance(details, dict) else details:
             line, reason = detail.split(": ", 1)
             writer.writerow([line.removeprefix("Linha "), reason])
         response = send_file(io.BytesIO(output.getvalue().encode("utf-8-sig")), mimetype="text/csv",

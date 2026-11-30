@@ -248,18 +248,32 @@ def read_sheet(upload, csv_separator="auto", include_line_numbers=False):
     raise ValueError("Use um arquivo .xlsx ou .csv.")
 
 
-def import_students(db, rows, name_index, phone_index=None, email_index=None, errors=None, line_numbers=None):
-    """Importa alunos novos; contatos inválidos fazem a linha ser ignorada."""
-    existing = {
-        row[0].casefold()
-        for row in db.execute("SELECT full_name FROM students WHERE active=1")
-    }
+def import_students(db, rows, name_index, phone_index=None, email_index=None, errors=None, line_numbers=None,
+                    *, contact_updates=None, preview=False):
+    """Importa alunos novos e, quando solicitado, preenche contatos em branco."""
+    def name_key(value):
+        return " ".join(str(value or "").split()).casefold()
+
+    existing = {}
+    for student in db.execute("SELECT id, full_name, phone, email FROM students WHERE active=1"):
+        existing.setdefault(name_key(student["full_name"]), []).append(student)
+    repeated = set()
+    if contact_updates is not None:
+        seen = set()
+        for row in rows:
+            if name_index < len(row):
+                key = name_key(row[name_index])
+                if key in seen:
+                    repeated.add(key)
+                seen.add(key)
     archived_names = {
         " ".join(row[0].split()).casefold()
         for row in db.execute("SELECT full_name FROM students WHERE active=0")
     }
     added = skipped = 0
     for row_index, row in enumerate(rows):
+        if all(value is None or not str(value).strip() for value in row):
+            continue
         line_number = line_numbers[row_index] if line_numbers is not None else row_index + 2
         name = str(row[name_index] or "").strip() if name_index < len(row) else ""
         normalized_name = " ".join(name.split())
@@ -268,14 +282,21 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
                 errors.append(f"Linha {line_number}: nome não informado.")
             skipped += 1
             continue
-        if normalized_name.casefold() in archived_names:
+        key = normalized_name.casefold()
+        if key in archived_names:
             if errors is not None:
                 errors.append(f"Linha {line_number}: nome também encontrado em alunos arquivados; confira antes de reativar ou cadastrar.")
             skipped += 1
             continue
-        if normalized_name.casefold() in existing:
+        candidates = existing.get(key)
+        if candidates is not None and (contact_updates is None or not candidates):
             if errors is not None:
                 errors.append(f"Linha {line_number}: nome já cadastrado entre alunos ativos ou repetido na planilha.")
+            skipped += 1
+            continue
+        if candidates and (len(candidates) != 1 or key in repeated):
+            if errors is not None:
+                errors.append(f"Linha {line_number}: nome ambíguo entre cadastros ativos ou repetido na planilha; revise antes de atualizar.")
             skipped += 1
             continue
         phone = str(row[phone_index] or "").strip() if phone_index is not None and phone_index < len(row) else ""
@@ -283,6 +304,10 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
         if re.fullmatch(r"[0-9]+\.0+", phone):
             phone = phone.split(".", 1)[0]
         email = str(row[email_index] or "").strip() if email_index is not None and email_index < len(row) else ""
+        if candidates:
+            student = candidates[0]
+            phone = phone if not (student["phone"] or "").strip() else ""
+            email = email if not (student["email"] or "").strip() else ""
         try:
             phone = clean_phone(phone)
         except ValueError:
@@ -295,7 +320,21 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
                 errors.append(f"Linha {line_number}: e-mail inválido.")
             skipped += 1
             continue
-        add_student(db, normalized_name, phone=phone, email=email)
-        existing.add(normalized_name.casefold())
+        if candidates:
+            if not phone and not email:
+                if errors is not None:
+                    errors.append(f"Linha {line_number}: cadastro ativo sem contatos em branco que possam ser preenchidos.")
+                skipped += 1
+                continue
+            contact_updates.append([student["id"], student["full_name"], phone, email])
+            if not preview:
+                db.execute(
+                    "UPDATE students SET phone=COALESCE(NULLIF(?, ''), phone), email=COALESCE(NULLIF(?, ''), email) WHERE id=?",
+                    (phone, email, student["id"]),
+                )
+            continue
+        if not preview:
+            add_student(db, normalized_name, phone=phone, email=email)
+        existing[key] = []
         added += 1
     return added, skipped

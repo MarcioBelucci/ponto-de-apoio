@@ -30,7 +30,7 @@ class ServiceTests(unittest.TestCase):
     def test_import_ignores_duplicate_and_empty_names(self):
         add_student(self.db, 'Ana Silva')
         result = import_students(self.db, [['ana silva'], [' Bruno Souza '], ['']], 0)
-        self.assertEqual(result, (1, 2))
+        self.assertEqual(result, (1, 1))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 2)
 
     def test_weekly_count_stays_within_bounds(self):
