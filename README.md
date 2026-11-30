@@ -28,7 +28,7 @@ Os dados ficam no arquivo `data\outreaches.db`.
 
 Na página **Backup**, baixe periodicamente uma cópia e guarde-a em local seguro, preferencialmente fora deste computador. O backup contém dados pessoais e histórico de contatos.
 
-Para restaurar, pare o sistema com `Ctrl+C`. Na pasta `data`, renomeie `outreaches.db` para preservar a versão atual. Copie o arquivo de backup para essa pasta e renomeie a cópia para `outreaches.db`. Inicie o sistema novamente e confira os dados. A restauração volta os dados ao momento da criação do backup; alterações posteriores não estarão nele. Não substitua o arquivo com o sistema aberto.
+Para restaurar, feche o sistema e dê duplo clique em **Restaurar Backup.bat**. Selecione o arquivo de backup, confira o aviso e confirme. O assistente valida o arquivo e guarda uma cópia do banco atual na pasta `data`, com nome iniciado por `antes-da-restauracao-`. Depois, inicie o sistema e confira os dados. A restauração volta os dados ao momento da criação do backup; alterações posteriores não estarão nele. Se precisar voltar à cópia anterior, repita o processo escolhendo essa cópia.
 
 ## Como usar
 
