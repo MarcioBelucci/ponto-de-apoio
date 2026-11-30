@@ -51,6 +51,13 @@ CREATE TABLE IF NOT EXISTS pending_imports (
     rows_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS import_reports (
+    token TEXT PRIMARY KEY,
+    added INTEGER NOT NULL,
+    skipped INTEGER NOT NULL,
+    details_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS weekly_contacts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     week_start TEXT NOT NULL,

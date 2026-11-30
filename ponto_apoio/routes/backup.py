@@ -20,6 +20,7 @@ def register_backup_routes(app):
         try:
             get_db().backup(destination)
             destination.execute('DELETE FROM pending_imports')
+            destination.execute('DELETE FROM import_reports')
             destination.commit()
             data = destination.serialize()
         finally:

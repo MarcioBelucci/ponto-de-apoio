@@ -179,13 +179,25 @@ def merge_students(db, source_id, target_id):
     return True
 
 
-def read_sheet(upload, csv_separator="auto"):
+def read_sheet(upload, csv_separator="auto", include_line_numbers=False):
     """Lê uma planilha CSV ou XLSX enviada pelo usuário."""
     filename = upload.filename.lower()
     raw = upload.read()
     if filename.endswith(".csv"):
         text = raw.decode("utf-8-sig")
         separators = {"comma": ",", "semicolon": ";", "tab": "\t"}
+        def parse(separator):
+            reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
+            rows, numbers = [], []
+            while True:
+                line = reader.line_num + 1
+                try:
+                    row = next(reader)
+                except StopIteration:
+                    break
+                rows.append(row)
+                numbers.append(line)
+            return rows, numbers
         if csv_separator not in ("auto", *separators):
             raise ValueError("Selecione um separador CSV válido.")
         try:
@@ -193,48 +205,50 @@ def read_sheet(upload, csv_separator="auto"):
                 possible = []
                 for separator in separators.values():
                     try:
-                        parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                        parsed, numbers = parse(separator)
                     except csv.Error:
                         continue
                     if parsed and len(parsed[0]) > 1:
-                        possible.append(parsed)
+                        possible.append((parsed, numbers))
                 if len(possible) > 1:
                     raise ValueError("O separador do CSV é ambíguo. Selecione vírgula, ponto e vírgula ou tabulação.")
-                rows = possible[0] if possible else list(csv.reader(io.StringIO(text, newline=""), strict=True))
+                rows, numbers = possible[0] if possible else parse(",")
                 if not possible:
                     # Em uma planilha de uma coluna, separadores não citados podem
                     # indicar que o cabeçalho e os dados foram exportados de modos diferentes.
                     for separator in separators.values():
                         try:
-                            candidate = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                            candidate, _ = parse(separator)
                         except csv.Error:
                             continue
                         if any(len(row) > 1 for row in candidate):
                             raise ValueError("O CSV parece ter separadores inconsistentes. Confira o arquivo ou escolha o separador correto.")
             else:
-                rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=separators[csv_separator], strict=True))
+                rows, numbers = parse(separators[csv_separator])
                 if rows and len(rows[0]) == 1:
                     for separator in separators.values():
                         if separator == separators[csv_separator]:
                             continue
                         try:
-                            alternative = list(csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True))
+                            alternative, _ = parse(separator)
                         except csv.Error:
                             continue
                         if alternative and len(alternative[0]) > 1 and all(len(row) <= len(alternative[0]) for row in alternative):
                             raise ValueError("O separador escolhido gerou uma coluna, mas outro separador parece mais adequado. Confira e tente novamente.")
             if rows and any(len(row) > len(rows[0]) for row in rows[1:]):
                 raise ValueError("O CSV contém linhas com mais colunas que o cabeçalho. Confira o separador e o conteúdo.")
-            return rows
+            return (rows, numbers) if include_line_numbers else rows
         except csv.Error as error:
             raise ValueError("O CSV está malformado. Confira as aspas e o separador do arquivo.") from error
     if filename.endswith(".xlsx"):
         workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-        return [list(row) for row in workbook.active.iter_rows(values_only=True)]
+        rows = [list(row) for row in workbook.active.iter_rows(values_only=True)]
+        workbook.close()
+        return (rows, list(range(1, len(rows) + 1))) if include_line_numbers else rows
     raise ValueError("Use um arquivo .xlsx ou .csv.")
 
 
-def import_students(db, rows, name_index, phone_index=None, email_index=None, errors=None):
+def import_students(db, rows, name_index, phone_index=None, email_index=None, errors=None, line_numbers=None):
     """Importa alunos novos; contatos inválidos fazem a linha ser ignorada."""
     existing = {
         row[0].casefold()
@@ -245,10 +259,13 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
         for row in db.execute("SELECT full_name FROM students WHERE active=0")
     }
     added = skipped = 0
-    for line_number, row in enumerate(rows, start=2):
+    for row_index, row in enumerate(rows):
+        line_number = line_numbers[row_index] if line_numbers is not None else row_index + 2
         name = str(row[name_index] or "").strip() if name_index < len(row) else ""
         normalized_name = " ".join(name.split())
         if not normalized_name:
+            if errors is not None:
+                errors.append(f"Linha {line_number}: nome não informado.")
             skipped += 1
             continue
         if normalized_name.casefold() in archived_names:
@@ -257,6 +274,8 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
             skipped += 1
             continue
         if normalized_name.casefold() in existing:
+            if errors is not None:
+                errors.append(f"Linha {line_number}: nome já cadastrado entre alunos ativos ou repetido na planilha.")
             skipped += 1
             continue
         phone = str(row[phone_index] or "").strip() if phone_index is not None and phone_index < len(row) else ""

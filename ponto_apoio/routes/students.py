@@ -1,10 +1,12 @@
 """Rotas de alunos e importação de planilhas."""
 
+import csv
+import io
 import json
 import secrets
 from datetime import datetime
 
-from flask import abort, flash, redirect, render_template, request, session, url_for
+from flask import abort, flash, redirect, render_template, request, send_file, session, url_for
 from openpyxl.utils.exceptions import InvalidFileException
 from zipfile import BadZipFile
 
@@ -161,7 +163,7 @@ def register_student_routes(app):
             flash("Escolha uma planilha para importar.", "error")
             return redirect(url_for("import_students"))
         try:
-            rows = read_sheet(upload, request.form.get("csv_separator", "auto"))
+            rows, line_numbers = read_sheet(upload, request.form.get("csv_separator", "auto"), include_line_numbers=True)
         except UnicodeDecodeError:
             flash("Não foi possível ler o CSV. Salve-o em UTF-8 e tente novamente.", "error")
             return redirect(url_for("import_students"))
@@ -181,10 +183,11 @@ def register_student_routes(app):
         token = secrets.token_urlsafe(32)
         db = get_db()
         db.execute("DELETE FROM pending_imports WHERE created_at < datetime('now', '-1 day')")
+        db.execute("DELETE FROM import_reports WHERE created_at < datetime('now', '-1 day')")
         previous = session.get("pending_import")
         if previous:
             db.execute("DELETE FROM pending_imports WHERE token=?", (previous,))
-        db.execute("INSERT INTO pending_imports (token, rows_json) VALUES (?, ?)", (token, json.dumps(data)))
+        db.execute("INSERT INTO pending_imports (token, rows_json) VALUES (?, ?)", (token, json.dumps({"rows": data, "line_numbers": line_numbers})))
         db.commit()
         session["pending_import"] = token
         return render_template("import.html", preview=preview, headers=headers)
@@ -198,7 +201,10 @@ def register_student_routes(app):
             session.pop("pending_import", None)
             flash("A importação expirou ou já foi concluída. Envie a planilha novamente.", "error")
             return redirect(url_for("import_students"))
-        rows = json.loads(pending["rows_json"])
+        payload = json.loads(pending["rows_json"])
+        # Importações iniciadas antes desta atualização podem conter uma lista simples.
+        rows = payload["rows"] if isinstance(payload, dict) else payload
+        line_numbers = payload.get("line_numbers") if isinstance(payload, dict) else None
         selections = {field: request.form.get(f"{field}_column", "") for field in ("name", "phone", "email")}
         try:
             indexes = {field: (int(value) if value != "" else None) for field, value in selections.items()}
@@ -210,11 +216,49 @@ def register_student_routes(app):
             headers = [str(value or f"Coluna {index + 1}") for index, value in enumerate(rows[0])]
             return render_template("import.html", preview=rows[1:51], headers=headers, selections=selections), 400
         errors = []
-        added, skipped = import_students(db, rows[1:], indexes["name"], indexes["phone"], indexes["email"], errors)
+        added, skipped = import_students(db, rows[1:], indexes["name"], indexes["phone"], indexes["email"], errors,
+                                         line_numbers[1:] if line_numbers is not None else None)
+        report_token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO import_reports (token, added, skipped, details_json) VALUES (?, ?, ?, ?)",
+                   (report_token, added, skipped, json.dumps(errors, ensure_ascii=False)))
         db.execute("DELETE FROM pending_imports WHERE token=?", (token,))
         db.commit()
         session.pop("pending_import", None)
-        flash(f"Importação concluída: {added} aluno(s) adicionado(s); {skipped} linha(s) ignorada(s).", "success")
-        if errors:
-            flash("Revise as linhas ignoradas: " + " ".join(errors[:20]) + (f" E mais {len(errors) - 20} linha(s) para revisar." if len(errors) > 20 else ""), "error")
-        return redirect(url_for("students"))
+        session["import_report"] = report_token
+        return redirect(url_for("import_report"))
+
+    def current_import_report():
+        token = session.get("import_report")
+        if not token:
+            return None
+        return get_db().execute(
+            "SELECT * FROM import_reports WHERE token=? AND created_at >= datetime('now', '-1 day')", (token,)
+        ).fetchone()
+
+    @app.get("/import/report")
+    def import_report():
+        report = current_import_report()
+        if not report:
+            flash("O relatório não está disponível ou expirou. Faça uma nova importação.", "error")
+            return redirect(url_for("import_students"))
+        response = app.make_response(render_template("import_report.html", report=report,
+                                                     details=json.loads(report["details_json"])))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/import/report/download")
+    def download_import_report():
+        report = current_import_report()
+        if not report:
+            flash("O relatório não está disponível ou expirou. Faça uma nova importação.", "error")
+            return redirect(url_for("import_students"))
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, delimiter=";")
+        writer.writerow(["Linha", "Motivo"])
+        for detail in json.loads(report["details_json"]):
+            line, reason = detail.split(": ", 1)
+            writer.writerow([line.removeprefix("Linha "), reason])
+        response = send_file(io.BytesIO(output.getvalue().encode("utf-8-sig")), mimetype="text/csv",
+                             as_attachment=True, download_name="linhas-ignoradas.csv")
+        response.headers["Cache-Control"] = "no-store"
+        return response
