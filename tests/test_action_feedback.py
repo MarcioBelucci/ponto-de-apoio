@@ -78,10 +78,15 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual(tuple(row), ('sent', '2026-11-27T10:00:00'))
         self.post(f'/students/{student}/restore')
         response = self.client.get(f'/campaigns/{self.campaign}?q=Com+Telefone')
-        self.assertIn(b'whatsapp://', response.data)
-        self.assertIn(b'Marcar enviado', response.data)
+        self.assertIn(b'Abrir no WhatsApp para reenviar', response.data)
+        self.assertIn(b'Abrir no WhatsApp Web para reenviar', response.data)
+        self.assertNotIn(b'Marcar enviado', response.data)
+        self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='sent')
+        row = self.db.execute('SELECT status, sent_at FROM sends WHERE campaign_id=? AND student_id=?', (self.campaign, student)).fetchone()
+        self.assertEqual(tuple(row), ('sent', '2026-11-27T10:00:00'))
         response = self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='pending')
         self.assertIn(b'flash success', response.data)
+        self.assertIn(b'Marcar enviado', response.data)
 
 
 if __name__ == '__main__':
