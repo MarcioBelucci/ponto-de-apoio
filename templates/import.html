@@ -5,7 +5,7 @@
 {% block content %}
   <div class="page-heading"><div><p class="eyebrow">Base de contatos</p><h1>Importar alunos</h1><p>Use uma planilha Excel (.xlsx) ou CSV com nomes e, se disponíveis, telefones e e-mails.</p></div></div>
   {% if preview is none %}
-    <section class="panel narrow"><form method="post" enctype="multipart/form-data"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><label>Planilha de alunos<input type="file" name="file" accept=".xlsx,.csv" required></label><p class="hint">A primeira linha deve conter os títulos das colunas.</p><button class="button primary">Ver planilha</button></form></section>
+    <section class="panel narrow"><form method="post" enctype="multipart/form-data"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><label>Planilha de alunos<input type="file" name="file" accept=".xlsx,.csv" required></label><label>Separador de CSV<select name="csv_separator"><option value="auto">Detectar automaticamente</option><option value="comma">Vírgula (,)</option><option value="semicolon">Ponto e vírgula (;)</option><option value="tab">Tabulação</option></select></label><p class="hint">A primeira linha deve conter os títulos das colunas. Para arquivos Excel, a escolha do separador é ignorada. Confira os dados na prévia antes de importar.</p><button class="button primary">Ver planilha</button></form></section>
   {% else %}
     <section class="panel"><h2>Confira a importação</h2><p>Escolha as colunas da planilha. Somente o nome é obrigatório; telefone e e-mail são opcionais.</p>
       <form method="post" action="{{ url_for('confirm_import') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
