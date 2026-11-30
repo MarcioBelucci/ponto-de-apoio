@@ -78,7 +78,7 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
         UPDATE sends
         SET status=?,
             opened_at=CASE WHEN ?='opened' THEN ? ELSE opened_at END,
-            sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END
+            sent_at=CASE WHEN ?='sent' AND (status<>'sent' OR sent_at IS NULL) THEN ? ELSE sent_at END
         WHERE campaign_id=? AND student_id=?
           AND EXISTS (SELECT 1 FROM campaigns WHERE id=? AND archived_at IS NULL)
           AND EXISTS (SELECT 1 FROM students WHERE id=? AND active=1)
