@@ -1,10 +1,16 @@
 """Inicialização local para o atalho do Windows."""
 
+import sys
 import threading
 import webbrowser
 
 
 def main():
+    if sys.argv[1:] == ["--restaurar"]:
+        from restaurar import main as restore
+
+        restore()
+        return 0
     try:
         from werkzeug.serving import make_server
         from ponto_apoio import create_app
@@ -30,7 +36,7 @@ def main():
                 print("\nSistema encerrado.")
             finally:
                 server.server_close()
-    except InstanceBusyError as error:
+    except (InstanceBusyError, OSError) as error:
         print(error)
         return 1
     return 0

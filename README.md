@@ -24,6 +24,12 @@ Se aparecer uma mensagem sobre ambiente ou dependências ausentes, siga a primei
 
 Os dados ficam no arquivo `data\outreaches.db`.
 
+## Versão portátil para Windows
+
+Extraia todo o ZIP e abra **Ponto de Apoio.exe**. Os dados ficam em `%LOCALAPPDATA%\Ponto de Apoio MLP`. O pacote inclui uma planilha fictícia e um atalho de restauração.
+
+Para gerar o ZIP, instale o PyInstaller 6 no ambiente virtual do projeto e execute `powershell -NoProfile -File .\gerar-portatil.ps1`. O ZIP é gravado em `dist`.
+
 ## Backup e restauração
 
 Na página **Backup**, baixe periodicamente uma cópia e guarde-a em local seguro, preferencialmente fora deste computador. O backup contém dados pessoais e histórico de contatos.

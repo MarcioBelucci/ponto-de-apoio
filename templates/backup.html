@@ -5,7 +5,7 @@
   <section class="panel narrow">
     <form method="post" action="{{ url_for('download_backup') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button primary">Baixar backup</button></form>
     <h2>Como restaurar</h2>
-    <p>Feche o sistema e dê duplo clique em <strong>Restaurar Backup.bat</strong> na pasta do projeto. Selecione o arquivo de backup e siga as instruções. Uma cópia dos dados atuais será preservada na pasta <code>data</code>.</p>
+    <p>Feche o sistema e dê duplo clique em <strong>Restaurar Backup.bat</strong> na pasta do {{ 'aplicativo' if portable else 'projeto' }}. Selecione o arquivo de backup e siga as instruções. Uma cópia dos dados atuais será preservada em {% if portable %}<code>%LOCALAPPDATA%\Ponto de Apoio MLP</code>{% else %}<code>data</code>{% endif %}.</p>
     <p>Restaurar uma cópia substitui os dados em uso pelos dados que existiam quando ela foi criada. Guarde os arquivos de backup em local protegido.</p>
   </section>
 {% endblock %}

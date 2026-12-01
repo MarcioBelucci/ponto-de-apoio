@@ -4,6 +4,7 @@ import errno
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from ponto_apoio.data_location import data_directory
 
 if os.name == "nt":
     import msvcrt
@@ -18,7 +19,7 @@ class InstanceBusyError(Exception):
 @contextmanager
 def instance_lock(lock_path=None):
     """Mantém uma trava do sistema operacional até o fim do contexto."""
-    path = Path(lock_path) if lock_path is not None else Path(__file__).resolve().parent.parent / "data" / ".ponto-apoio.lock"
+    path = Path(lock_path) if lock_path is not None else data_directory() / ".ponto-apoio.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as lock_file:
         if os.fstat(lock_file.fileno()).st_size == 0:

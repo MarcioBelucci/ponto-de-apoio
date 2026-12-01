@@ -1,9 +1,8 @@
 """Conexão, estrutura e atualizações do banco de dados SQLite."""
 
 import sqlite3
-from pathlib import Path
-
-from flask import current_app, g
+from flask import g
+from ponto_apoio.data_location import data_directory
 
 
 SCHEMA = """
@@ -79,14 +78,14 @@ CREATE TABLE IF NOT EXISTS student_merges (
 
 def database_path():
     """Retorna o local persistente do banco de dados do projeto."""
-    return Path(current_app.root_path).parent / "data" / "outreaches.db"
+    return data_directory() / "outreaches.db"
 
 
 def get_db():
     """Retorna a conexão SQLite da requisição atual."""
     if "db" not in g:
         path = database_path()
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         g.db = sqlite3.connect(path)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
