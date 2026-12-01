@@ -1,0 +1,12 @@
+Ponto de Apoio MLP — teste no Windows
+
+1. Extraia todo o ZIP para uma pasta.
+2. Abra Ponto de Apoio.exe. O sistema abrirá no navegador padrão.
+3. Em Importar planilha, selecione Alunos de exemplo.csv. Mapeie Nome,
+   Telefone e Email e confirme a importação.
+4. Crie um outreach com a mensagem "Olá, {nome}! Como você está?".
+   Confira a prévia e use Marcar enviado para simular um envio.
+5. Para encerrar, feche a janela do Ponto de Apoio ou pressione Ctrl+C nela.
+
+O banco é criado no primeiro uso em %LOCALAPPDATA%\Ponto de Apoio MLP.
+Para restaurar um backup, feche o aplicativo e abra Restaurar Backup.bat.

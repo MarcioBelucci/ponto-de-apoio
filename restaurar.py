@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+from ponto_apoio.data_location import data_directory
 from ponto_apoio.restore_backup import reserve_port, restore_backup, validate_backup
 from ponto_apoio.instance_lock import InstanceBusyError, instance_lock
 
@@ -13,7 +14,7 @@ from ponto_apoio.instance_lock import InstanceBusyError, instance_lock
 def main():
     root = tk.Tk()
     root.withdraw()
-    current = Path(__file__).resolve().parent / "data" / "outreaches.db"
+    current = data_directory() / "outreaches.db"
     try:
         if not current.is_file():
             raise ValueError("O banco atual não foi encontrado. Inicie o sistema uma vez antes de restaurar.")
@@ -32,7 +33,7 @@ def main():
             if not messagebox.askyesno(
                 "Confirmar restauração",
                 "O sistema voltará aos dados salvos no backup selecionado. Alterações posteriores não estarão na base restaurada.\n\n"
-                "Uma cópia do banco atual será guardada na pasta data. Deseja continuar?",
+                f"Uma cópia do banco atual será guardada em:\n{current.parent}\n\nDeseja continuar?",
                 icon="warning",
             ):
                 return
