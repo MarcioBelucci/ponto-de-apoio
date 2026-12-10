@@ -13,6 +13,7 @@ try {
     }
 
     Copy-Item -Path 'distribuicao\*' -Destination $package
+    Copy-Item -LiteralPath 'extensao-whatsapp' -Destination $package -Recurse -Force
     $archive = Join-Path $output 'Ponto-de-Apoio-MLP-Windows.zip'
     & $python -m zipfile -c $archive $package
     if ($LASTEXITCODE -ne 0) {
