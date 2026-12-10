@@ -39,7 +39,7 @@ class ActionFeedbackTests(unittest.TestCase):
     def test_whatsapp_web_only_for_student_with_phone(self):
         response = self.client.get(f'/campaigns/{self.campaign}')
         self.assertEqual(response.data.count(b'Abrir no Web'), 1)
-        self.assertIn(b'phone=5511999999999', response.data)
+        self.assertIn(b'target="_self" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
 
     def test_nonexistent_student_and_campaign_report_error(self):
         for response in (
@@ -80,6 +80,7 @@ class ActionFeedbackTests(unittest.TestCase):
         response = self.client.get(f'/campaigns/{self.campaign}?q=Com+Telefone')
         self.assertIn(b'Abrir no WhatsApp para reenviar', response.data)
         self.assertIn(b'Abrir no WhatsApp Web para reenviar', response.data)
+        self.assertIn(b'target="_self" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
         self.assertNotIn(b'Marcar enviado', response.data)
         self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='sent')
         row = self.db.execute('SELECT status, sent_at FROM sends WHERE campaign_id=? AND student_id=?', (self.campaign, student)).fetchone()
