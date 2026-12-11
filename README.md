@@ -46,7 +46,7 @@ O inicializador e o restaurador usam uma trava compartilhada para evitar acesso 
 - Após importar, confira as linhas ignoradas e seus motivos. O relatório pode ser baixado em CSV e fica acessível na sessão por até 24 horas.
 - Preencha ou corrija o telefone e o e-mail de cada aluno na tela **Alunos** quando necessário.
 - Crie um outreach e use `{nome}` onde a mensagem deve incluir o primeiro nome do aluno.
-- Em um outreach, use **Abrir no WhatsApp** para abrir a conversa no aplicativo WhatsApp Desktop instalado no Windows. A alternativa Web permanece disponível no menu **Mais**. Confirme o envio no próprio WhatsApp e então marque o aluno como enviado no sistema.
+- Em um outreach, use **Abrir no WhatsApp Web**. Com a extensão do Chrome ativa, o botão reaproveita a aba do WhatsApp Web. Use **Mais → Abrir no WhatsApp Desktop** para abrir a conversa no aplicativo instalado no Windows. Confirme o envio no WhatsApp e então marque o aluno como enviado no sistema.
 - Enquanto o outreach estiver **Em andamento**, alunos adicionados posteriormente serão incluídos nele automaticamente. Ao fim da semana, clique em **Encerrar outreach** para preservar sua lista de destinatários.
 - Alunos arquivados permanecem no histórico dos outreaches, mas suas ações de envio e alteração de situação ficam desabilitadas até a reativação.
 - Nas metas da semana, selecione o aluno para registrar cada contato. O mesmo aluno pode aparecer em atividades diferentes; cada aluno conta uma vez por atividade da semana. Os registros antigos sem aluno identificado permanecem no total. Esses registros são manuais e independentes do estado dos outreaches.

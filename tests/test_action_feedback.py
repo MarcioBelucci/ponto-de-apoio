@@ -38,8 +38,9 @@ class ActionFeedbackTests(unittest.TestCase):
 
     def test_whatsapp_web_only_for_student_with_phone(self):
         response = self.client.get(f'/campaigns/{self.campaign}')
-        self.assertEqual(response.data.count(b'Abrir no Web'), 1)
-        self.assertIn(b'data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
+        self.assertEqual(response.data.count(b'Abrir no WhatsApp Web'), 1)
+        self.assertIn(b'class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
+        self.assertIn(b'class="button small" href="whatsapp://send?phone=5511999999999', response.data)
 
     def test_nonexistent_student_and_campaign_report_error(self):
         for response in (
@@ -69,7 +70,7 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertIn(b'Aluno arquivado', response.data)
         self.assertIn(b'Somente hist', response.data)
         self.assertNotIn(b'whatsapp://', response.data)
-        self.assertNotIn(b'Abrir no Web', response.data)
+        self.assertNotIn(b'Abrir no WhatsApp Web', response.data)
         self.assertNotIn(b'Marcar enviado', response.data)
         self.assertNotIn(f'/students/{student}/status'.encode(), response.data)
         response = self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='pending')
@@ -78,9 +79,9 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual(tuple(row), ('sent', '2026-11-27T10:00:00'))
         self.post(f'/students/{student}/restore')
         response = self.client.get(f'/campaigns/{self.campaign}?q=Com+Telefone')
-        self.assertIn(b'Abrir no WhatsApp para reenviar', response.data)
-        self.assertIn(b'Abrir no WhatsApp Web para reenviar', response.data)
-        self.assertIn(b'data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
+        self.assertNotIn(b'whatsapp://', response.data)
+        self.assertNotIn(b'data-whatsapp-web', response.data)
+        self.assertIn(b'data-recipient-actions', response.data)
         self.assertNotIn(b'Marcar enviado', response.data)
         self.post(f'/campaigns/{self.campaign}/students/{student}/status', status='sent')
         row = self.db.execute('SELECT status, sent_at FROM sends WHERE campaign_id=? AND student_id=?', (self.campaign, student)).fetchone()
