@@ -7,9 +7,9 @@ from flask import flash, jsonify, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
 from ponto_apoio.services.students import normalize_search
-from ponto_apoio.services.weekly_goals import monday
+from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES, ensure_week, monday
 from ponto_apoio.services.weekly_outreach import (
-    OUTREACH_TYPES, RESPONSE_STATUSES, list_weekly_outreach, set_outreach_type, set_response_status,
+    OUTREACH_TYPES, RESPONSE_STATUSES, list_weekly_outreach, set_follow_up, set_outreach_type, set_response_status,
 )
 
 
@@ -32,7 +32,8 @@ def register_weekly_outreach_routes(app):
         return render_template(
             "weekly_outreach.html", students=students, week=week, current_week=current_week,
             previous_week=previous_week, next_week=next_week, outreach_types=OUTREACH_TYPES,
-            response_statuses=RESPONSE_STATUSES, search=search, total=total, page=page, pages=pages,
+            response_statuses=RESPONSE_STATUSES, follow_up_types=FOLLOW_UP_TYPES,
+            search=search, total=total, page=page, pages=pages,
         )
 
     @app.post("/weekly-outreach/<int:student_id>")
@@ -50,13 +51,22 @@ def register_weekly_outreach_routes(app):
 
         outreach_type = request.form.get("outreach_type")
         response_status = request.form.get("response_status")
+        follow_up = request.form.get("follow_up_day")
+        invalid = "Escolha um tipo de outreach, um status de conversa ou um follow-up válido."
+        if sum(value is not None for value in (outreach_type, response_status, follow_up)) != 1:
+            return result(invalid, 400)
+
         db = get_db()
-        if outreach_type in OUTREACH_TYPES and response_status is None:
+        follow_up_days = {str(day): day for day in FOLLOW_UP_TYPES}
+        if outreach_type in OUTREACH_TYPES:
             changed = set_outreach_type(db, week, student_id, outreach_type)
-        elif outreach_type is None and (response_status in RESPONSE_STATUSES or response_status == ""):
+        elif response_status in RESPONSE_STATUSES or response_status == "":
             changed = set_response_status(db, week, student_id, response_status or None)
+        elif follow_up in follow_up_days or follow_up == "":
+            ensure_week(db, week)
+            changed = set_follow_up(db, week, student_id, follow_up_days.get(follow_up))
         else:
-            return result("Escolha um tipo de outreach ou um status de conversa válido.", 400)
+            return result(invalid, 400)
 
         db.commit()
         if not changed:

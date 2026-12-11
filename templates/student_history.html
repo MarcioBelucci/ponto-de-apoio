@@ -10,7 +10,7 @@
     <h2 id="contacts-title">Contatos registrados nas metas</h2>
     {% if contacts %}
       <table><thead><tr><th scope="col">Semana iniciada em</th><th scope="col">Atividade</th><th scope="col">Dia da meta</th><th scope="col">Registrado em (UTC)</th></tr></thead><tbody>
-      {% for contact in contacts %}<tr><td>{{ contact.week_start }}</td><td>{{ activities[contact.day][1] }}</td><td>{{ activities[contact.day][0] }}</td><td>{{ contact.created_at }}</td></tr>{% endfor %}
+      {% for contact in contacts %}<tr><td>{{ contact.week_start }}</td><td>{{ activities[contact.goal_day][1] }}</td><td>{{ activities[contact.goal_day][0] }}</td><td>{{ contact.created_at }}</td></tr>{% endfor %}
       </tbody></table>
     {% else %}<p>Nenhum contato identificado nas metas para este aluno.</p>{% endif %}
     <p><small>Registros antigos sem aluno identificado não aparecem neste histórico.</small></p>

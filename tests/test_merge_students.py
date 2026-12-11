@@ -44,7 +44,7 @@ class MergeTests(unittest.TestCase):
 
     def test_merge_requires_confirmation_and_preserves_sent_and_audit(self):
         self.db.executemany(
-            "INSERT INTO weekly_outreach VALUES (?, ?, ?, ?)",
+            "INSERT INTO weekly_outreach (week_start, student_id, outreach_type, response_status) VALUES (?, ?, ?, ?)",
             [
                 ('2026-11-16', self.source, 'personalized', 'thanks'),
                 ('2026-11-23', self.source, 'weekly', 'moderate'),
@@ -90,11 +90,13 @@ class MergeTests(unittest.TestCase):
         old_db = sqlite3.connect(':memory:')
         try:
             old_db.execute("CREATE TABLE students (id INTEGER PRIMARY KEY, full_name TEXT, first_name TEXT, active INTEGER, archived_at TEXT)")
+            old_db.execute("CREATE TABLE weekly_outreach (week_start TEXT, student_id INTEGER, outreach_type TEXT, response_status TEXT, PRIMARY KEY (week_start, student_id))")
+            old_db.execute("INSERT INTO weekly_outreach VALUES ('2026-11-23', 1, 'ra', 'thanks')")
             with patch('ponto_apoio.database.get_db', return_value=old_db):
                 init_db()
             self.assertIn('merged_into', [row[1] for row in old_db.execute('PRAGMA table_info(students)')])
             self.assertEqual(old_db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='student_merges'").fetchone()[0], 1)
-            self.assertEqual(old_db.execute("SELECT COUNT(*) FROM weekly_outreach").fetchone()[0], 0)
+            self.assertEqual(old_db.execute("SELECT outreach_type, response_status, follow_up_day FROM weekly_outreach").fetchone(), ("ra", "thanks", None))
         finally:
             old_db.close()
 

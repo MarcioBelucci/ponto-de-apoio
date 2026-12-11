@@ -27,6 +27,7 @@
         <th scope="col" role="columnheader">Aluno</th>
         <th scope="col" role="columnheader">Outreach principal</th>
         <th scope="col" role="columnheader">Status da conversa</th>
+        <th scope="col" role="columnheader">Follow-up</th>
       </tr></thead>
       <tbody role="rowgroup">
         {% for student in students %}
@@ -35,7 +36,8 @@
             <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong></td>
             {% for field, field_label, options, empty_label in [
               ('outreach_type', 'Outreach principal', outreach_types, 'Sem registro'),
-              ('response_status', 'Status da conversa', response_statuses, 'Sem status')
+              ('response_status', 'Status da conversa', response_statuses, 'Sem status'),
+              ('follow_up_day', 'Follow-up', follow_up_types, 'Sem follow-up')
             ] %}
               <td role="cell">
                 <span class="recipient-label" aria-hidden="true">{{ field_label }}</span>
@@ -46,7 +48,7 @@
                     <input type="hidden" name="q" value="{{ search }}">
                     <input type="hidden" name="page" value="{{ page }}">
                     <select name="{{ field }}" aria-label="{{ field_label }} de {{ student.full_name }}"{% if field == 'outreach_type' %} required{% endif %}>
-                      <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if not student[field] %} selected{% endif %}>{{ empty_label }}</option>
+                      <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if student[field] is none %} selected{% endif %}>{{ empty_label }}</option>
                       {% for value, label in options.items() %}
                         <option value="{{ value }}"{% if student[field] == value %} selected{% endif %}>{{ label }}</option>
                       {% endfor %}

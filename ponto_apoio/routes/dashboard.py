@@ -7,7 +7,9 @@ from flask import flash, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.services.campaigns import list_campaigns
 from ponto_apoio.services.students import list_active_students
-from ponto_apoio.services.weekly_goals import add_contact, remove_contact, ensure_week, monday, set_targets, week_summary
+from ponto_apoio.services.weekly_goals import (
+    GOAL_DAYS, add_contact, ensure_week, monday, remove_contact, set_targets, week_summary,
+)
 
 
 def register_dashboard_routes(app):
@@ -29,6 +31,8 @@ def register_dashboard_routes(app):
         if week == current_week:
             ensure_week(db, week)
         goals = week_summary(db, week)
+        today_day = 0 if today.weekday() == 1 else today.weekday()
+        today_goal = next((goal for goal in goals if goal["day"] == today_day), None)
         total_students = db.execute(
             "SELECT COUNT(*) FROM students WHERE active = 1"
         ).fetchone()[0]
@@ -47,7 +51,7 @@ def register_dashboard_routes(app):
             students=list_active_students(db),
             week=week,
             current_week=current_week,
-            today_index=today.weekday(),
+            today_goal=today_goal,
             previous_week=week - timedelta(days=7),
             next_week=week + timedelta(days=7),
         )
@@ -84,11 +88,11 @@ def register_dashboard_routes(app):
     @app.post("/weekly-goals/targets")
     def update_weekly_targets():
         try:
-            targets = [int(request.form.get(f"target_{day}", "")) for day in range(4)]
-            if any(target < 0 or target > 999 for target in targets):
+            targets = {day: int(request.form.get(f"target_{day}", "")) for day in GOAL_DAYS}
+            if any(not 0 <= target <= (1998 if day == 0 else 999) for day, target in targets.items()):
                 raise ValueError
         except ValueError:
-            flash("Informe metas entre 0 e 999.", "error")
+            flash("Informe até 1.998 para personalizados e até 999 para as outras metas.", "error")
             return redirect(url_for("dashboard") + "#weekly-goals")
         db = get_db()
         week = monday(date.today())
