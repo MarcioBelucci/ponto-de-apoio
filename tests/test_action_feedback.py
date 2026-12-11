@@ -1,9 +1,11 @@
 import sqlite3
 import unittest
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
+from ponto_apoio.services.weekly_goals import monday
 from ponto_apoio.services.students import add_student
 from ponto_apoio.services.campaigns import create_campaign, archive_campaign
 
@@ -24,7 +26,8 @@ class ActionFeedbackTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session['_csrf_token'] = 'token'
         self.patches = [patch('ponto_apoio.routes.students.get_db', return_value=self.db),
-                        patch('ponto_apoio.routes.campaigns.get_db', return_value=self.db)]
+                        patch('ponto_apoio.routes.campaigns.get_db', return_value=self.db),
+                        patch('ponto_apoio.routes.weekly_outreach.get_db', return_value=self.db)]
         for item in self.patches:
             item.start()
 
@@ -41,6 +44,38 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual(response.data.count(b'Abrir no WhatsApp Web'), 1)
         self.assertIn(b'class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone=5511999999999', response.data)
         self.assertIn(b'class="button small" href="whatsapp://send?phone=5511999999999', response.data)
+
+    def test_weekly_outreach_replaces_type_and_preserves_previous_week(self):
+        student = self.db.execute("SELECT id FROM students WHERE full_name='Com Telefone'").fetchone()[0]
+        week = monday(date.today())
+        send_url = f'/campaigns/{self.campaign}/students/{student}/status'
+        weekly_url = f'/weekly-outreach/{student}'
+
+        invalid = self.post(send_url, status='sent', outreach_type='invalid', week=week.isoformat())
+        self.assertIn(b'flash error', invalid.data)
+        self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=?", (student,)).fetchone()[0], 'pending')
+        self.post(send_url, status='sent', outreach_type='weekly', week=week.isoformat())
+        self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=?", (student,)).fetchone()[0], 'sent')
+        self.post(weekly_url, response_status='moderate', week=week.isoformat())
+        self.post(weekly_url, outreach_type='ra', week=week.isoformat())
+        response = self.client.get('/weekly-outreach?q=Com+Telefone')
+        self.assertIn(b'value="ra" selected', response.data)
+        self.assertIn(b'value="moderate" selected', response.data)
+        self.assertNotIn(b'Sem Telefone', response.data)
+        registers = self.db.execute("SELECT outreach_type, response_status FROM weekly_outreach").fetchall()
+        self.assertEqual([tuple(row) for row in registers], [('ra', 'moderate')])
+
+        with patch('ponto_apoio.routes.weekly_outreach.date', wraps=date) as calendar:
+            calendar.today.return_value = week + timedelta(weeks=1)
+            current = self.client.get('/weekly-outreach')
+            self.assertNotIn(b'value="ra" selected', current.data)
+            history = self.client.get(f'/weekly-outreach?week={week.isoformat()}')
+            self.assertIn(b'Significativa moderada', history.data)
+            self.assertIn(b'RA', history.data)
+            self.assertNotIn(b'name="response_status"', history.data)
+            stale = self.post(weekly_url, outreach_type='personalized', week=week.isoformat())
+            self.assertIn(b'flash error', stale.data)
+        self.assertEqual(self.db.execute("SELECT outreach_type FROM weekly_outreach").fetchone()[0], 'ra')
 
     def test_nonexistent_student_and_campaign_report_error(self):
         for response in (

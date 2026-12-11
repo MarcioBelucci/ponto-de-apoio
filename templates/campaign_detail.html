@@ -40,7 +40,13 @@
               {% if student.active %}
               {% if student.status != 'sent' %}
               {% if student.phone %}<a class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Web</a>{% endif %}
-              <form class="inline" method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent"><button class="button small">Marcar enviado</button></form>
+              <form class="inline" method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent">
+                <input type="hidden" name="week" value="{{ week.isoformat() }}">
+                <label>Tipo de outreach<select name="outreach_type" required>
+                  <option value="">Selecione</option>
+                  {% for value, label in outreach_types.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select></label>
+                <button class="button small">Marcar enviado</button></form>
               {% endif %}
               <details class="inline" data-recipient-actions>
                 <summary class="button small">Mais</summary>
