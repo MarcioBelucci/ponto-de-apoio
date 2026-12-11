@@ -6,7 +6,6 @@ from flask import flash, redirect, render_template, request, url_for
 
 from ponto_apoio.database import get_db
 from ponto_apoio.services.campaigns import list_campaigns
-from ponto_apoio.services.students import list_active_students
 from ponto_apoio.services.weekly_goals import (
     GOAL_DAYS, add_contact, ensure_week, monday, remove_contact, set_targets, week_summary,
 )
@@ -48,7 +47,6 @@ def register_dashboard_routes(app):
             phone_ready=phone_ready,
             campaigns=list_campaigns(db, limit=5),
             goals=goals,
-            students=list_active_students(db),
             week=week,
             current_week=current_week,
             today_goal=today_goal,
@@ -97,6 +95,12 @@ def register_dashboard_routes(app):
         db = get_db()
         week = monday(date.today())
         ensure_week(db, week)
+        db.execute("BEGIN IMMEDIATE")
+        for goal in week_summary(db, week):
+            if targets[goal["day"]] < goal["completed"]:
+                db.rollback()
+                flash(f"A meta de {goal['activity'].lower()} não pode ficar abaixo dos {goal['completed']} registros já feitos.", "error")
+                return redirect(url_for("dashboard") + "#weekly-goals")
         set_targets(db, week, targets)
         db.commit()
         flash("Metas desta semana atualizadas.", "success")
