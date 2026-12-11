@@ -40,7 +40,7 @@
               <td role="cell">
                 <span class="recipient-label" aria-hidden="true">{{ field_label }}</span>
                 {% if editable %}
-                  <form method="post" action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
+                  <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="week" value="{{ week.isoformat() }}">
                     <input type="hidden" name="q" value="{{ search }}">
@@ -52,6 +52,7 @@
                       {% endfor %}
                     </select>
                     <button class="button small" aria-label="Salvar {{ field_label | lower }} de {{ student.full_name }}">Salvar</button>
+                    <small role="status" aria-atomic="true"></small>
                   </form>
                 {% else %}
                   {{ options.get(student[field], empty_label) }}
@@ -71,4 +72,5 @@
     {% endif %}
   {% else %}<p>Nenhum aluno encontrado nesta semana.</p>{% endif %}
 </section>
+<script src="{{ url_for('static', filename='weekly-outreach.js') }}" defer></script>
 {% endblock %}

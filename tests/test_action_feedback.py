@@ -56,7 +56,11 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=?", (student,)).fetchone()[0], 'pending')
         self.post(send_url, status='sent', outreach_type='weekly', week=week.isoformat())
         self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=?", (student,)).fetchone()[0], 'sent')
-        self.post(weekly_url, response_status='moderate', week=week.isoformat())
+        saved = self.client.post(weekly_url, headers={'Accept': 'application/json'}, data={
+            '_csrf_token': 'token', 'response_status': 'moderate', 'week': week.isoformat(),
+        })
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json, {'message': 'Salvo.'})
         self.post(weekly_url, outreach_type='ra', week=week.isoformat())
         response = self.client.get('/weekly-outreach?q=Com+Telefone')
         self.assertIn(b'value="ra" selected', response.data)
@@ -75,6 +79,11 @@ class ActionFeedbackTests(unittest.TestCase):
             self.assertNotIn(b'name="response_status"', history.data)
             stale = self.post(weekly_url, outreach_type='personalized', week=week.isoformat())
             self.assertIn(b'flash error', stale.data)
+            stale_ajax = self.client.post(weekly_url, headers={'Accept': 'application/json'}, data={
+                '_csrf_token': 'token', 'outreach_type': 'personalized', 'week': week.isoformat(),
+            })
+            self.assertEqual(stale_ajax.status_code, 409)
+            self.assertIn('semana mudou', stale_ajax.json['message'])
         self.assertEqual(self.db.execute("SELECT outreach_type FROM weekly_outreach").fetchone()[0], 'ra')
 
     def test_nonexistent_student_and_campaign_report_error(self):
