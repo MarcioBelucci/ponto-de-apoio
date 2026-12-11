@@ -1,6 +1,6 @@
 """Rotas de criação, acompanhamento e envio de outreaches."""
 
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import quote
 
 from flask import flash, redirect, render_template, request, url_for
@@ -18,6 +18,10 @@ from ponto_apoio.services.campaigns import (
     set_send_status as update_send_status,
     sync_campaign,
 )
+
+
+from ponto_apoio.services.weekly_goals import monday
+from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES, set_outreach_type
 
 
 def register_campaign_routes(app):
@@ -96,7 +100,7 @@ def register_campaign_routes(app):
             search=search, status=status, page=page, pages=pages,
             total=len(all_students), filtered_total=len(filtered),
             sent_total=sum(s["status"] == "sent" for s in all_students),
-            quote=quote,
+            quote=quote, outreach_types=OUTREACH_TYPES, week=monday(date.today()),
         )
 
     @app.post("/campaigns/<int:campaign_id>/students/<int:student_id>/status")
@@ -110,8 +114,20 @@ def register_campaign_routes(app):
         if status not in {"pending", "opened", "sent", "skip"}:
             flash("Situação inválida.", "error")
             return redirect(destination)
+        timestamp = datetime.now()
+        week = monday(timestamp.date())
+        outreach_type = request.form.get("outreach_type")
+        if outreach_type is not None and (status != "sent" or outreach_type not in OUTREACH_TYPES):
+            flash("Escolha um tipo de outreach válido antes de marcar o envio.", "error")
+            return redirect(destination)
+        submitted_week = request.form.get("week")
+        if submitted_week is not None and submitted_week != week.isoformat():
+            flash("A semana mudou. Confira o outreach antes de confirmar o envio.", "error")
+            return redirect(destination)
         db = get_db()
-        changed = update_send_status(db, campaign_id, student_id, status, datetime.now().isoformat(timespec="seconds"))
+        changed = update_send_status(db, campaign_id, student_id, status, timestamp.isoformat(timespec="seconds"))
+        if changed and outreach_type is not None:
+            set_outreach_type(db, week, student_id, outreach_type)
         db.commit()
         if not changed:
             flash("Não foi possível alterar a situação: destinatário ou outreach não encontrado, ou aluno ou outreach arquivado.", "error")

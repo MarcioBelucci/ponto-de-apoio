@@ -17,6 +17,7 @@ REQUIRED_COLUMNS = {
 }
 OPTIONAL_COLUMNS = {
     "weekly_goals": {"week_start", "day", "target", "completed"},
+    "weekly_outreach": {"week_start", "student_id", "outreach_type", "response_status"},
     "weekly_contacts": {"id", "week_start", "day", "student_id", "created_at"},
     "pending_imports": {"token", "rows_json", "created_at"},
     "import_reports": {"token", "added", "skipped", "details_json", "created_at"},

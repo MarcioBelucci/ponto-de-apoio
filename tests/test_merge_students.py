@@ -43,6 +43,15 @@ class MergeTests(unittest.TestCase):
         self.db.close()
 
     def test_merge_requires_confirmation_and_preserves_sent_and_audit(self):
+        self.db.executemany(
+            "INSERT INTO weekly_outreach VALUES (?, ?, ?, ?)",
+            [
+                ('2026-11-16', self.source, 'personalized', 'thanks'),
+                ('2026-11-23', self.source, 'weekly', 'moderate'),
+                ('2026-11-23', self.target, 'ra', None),
+            ],
+        )
+        self.db.commit()
         url = f'/students/{self.source}/merge'
         self.assertIn(b'222', self.client.get(url).data)
         self.client.post(url, data={'_csrf_token': 'token', 'target_id': self.target})
@@ -53,10 +62,19 @@ class MergeTests(unittest.TestCase):
         self.assertEqual([tuple(row) for row in rows], [(self.target, 'sent', '2026-11-23T10:00:00')])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM weekly_contacts').fetchone()[0], 1)
         self.assertEqual(self.db.execute('SELECT merged_into FROM students WHERE id=?', (self.source,)).fetchone()[0], self.target)
+        tracking = self.db.execute(
+            "SELECT week_start, student_id, outreach_type, response_status FROM weekly_outreach ORDER BY week_start"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in tracking], [
+            ('2026-11-16', self.target, 'personalized', 'thanks'),
+            ('2026-11-23', self.target, 'ra', 'moderate'),
+        ])
         snapshot = json.loads(self.db.execute('SELECT snapshot FROM student_merges').fetchone()[0])
         self.assertEqual(snapshot['source']['phone'], '111')
         self.assertEqual(snapshot['target']['phone'], '222')
         self.assertEqual(len(snapshot['source_contacts']), 1)
+        self.assertEqual(len(snapshot['source_weekly_outreach']), 2)
+        self.assertEqual(len(snapshot['target_weekly_outreach']), 1)
         self.assertEqual(len(snapshot['target_contacts']), 1)
         self.assertEqual(self.db.execute('PRAGMA foreign_key_check').fetchall(), [])
 
@@ -76,6 +94,7 @@ class MergeTests(unittest.TestCase):
                 init_db()
             self.assertIn('merged_into', [row[1] for row in old_db.execute('PRAGMA table_info(students)')])
             self.assertEqual(old_db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='student_merges'").fetchone()[0], 1)
+            self.assertEqual(old_db.execute("SELECT COUNT(*) FROM weekly_outreach").fetchone()[0], 0)
         finally:
             old_db.close()
 

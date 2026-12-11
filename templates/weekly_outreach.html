@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}Acompanhamento semanal · Ponto de Apoio{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <h1>Acompanhamento semanal</h1>
+    <p>Semana de {{ week.strftime('%d/%m/%Y') }}{% if week == current_week %} · Semana atual{% endif %}</p>
+  </div>
+  <nav aria-label="Semanas">
+    {% if previous_week %}<a class="button" href="{{ url_for('weekly_outreach', week=previous_week.isoformat(), q=search) }}">Semana anterior</a>{% endif %}
+    {% if next_week %}
+      <a class="button" href="{{ url_for('weekly_outreach', week=next_week.isoformat(), q=search) }}">Próxima semana</a>
+      <a class="button" href="{{ url_for('weekly_outreach', q=search) }}">Semana atual</a>
+    {% endif %}
+  </nav>
+</div>
+<section class="panel">
+  <form method="get">
+    <input type="hidden" name="week" value="{{ week.isoformat() }}">
+    <label>Pesquisar aluno<input type="search" name="q" value="{{ search }}"></label>
+    <button class="button">Pesquisar</button>
+  </form>
+  {% if students %}
+    <p>{{ total }} aluno(s)</p>
+    <table class="recipient-table" role="table">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">Aluno</th>
+        <th scope="col" role="columnheader">Outreach principal</th>
+        <th scope="col" role="columnheader">Status da conversa</th>
+      </tr></thead>
+      <tbody role="rowgroup">
+        {% for student in students %}
+          {% set editable = week == current_week and student.active %}
+          <tr role="row">
+            <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong></td>
+            {% for field, field_label, options, empty_label in [
+              ('outreach_type', 'Outreach principal', outreach_types, 'Sem registro'),
+              ('response_status', 'Status da conversa', response_statuses, 'Sem status')
+            ] %}
+              <td role="cell">
+                <span class="recipient-label" aria-hidden="true">{{ field_label }}</span>
+                {% if editable %}
+                  <form method="post" action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="week" value="{{ week.isoformat() }}">
+                    <input type="hidden" name="q" value="{{ search }}">
+                    <input type="hidden" name="page" value="{{ page }}">
+                    <select name="{{ field }}" aria-label="{{ field_label }} de {{ student.full_name }}"{% if field == 'outreach_type' %} required{% endif %}>
+                      <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if not student[field] %} selected{% endif %}>{{ empty_label }}</option>
+                      {% for value, label in options.items() %}
+                        <option value="{{ value }}"{% if student[field] == value %} selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <button class="button small" aria-label="Salvar {{ field_label | lower }} de {{ student.full_name }}">Salvar</button>
+                  </form>
+                {% else %}
+                  {{ options.get(student[field], empty_label) }}
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if pages > 1 %}
+      <nav aria-label="Páginas de alunos">
+        {% if page > 1 %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page-1) }}">Anterior</a>{% endif %}
+        <span>Página {{ page }} de {{ pages }}</span>
+        {% if page < pages %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page+1) }}">Próxima</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}<p>Nenhum aluno encontrado nesta semana.</p>{% endif %}
+</section>
+{% endblock %}
