@@ -22,12 +22,11 @@
       {% set totals = namespace(remaining=0) %}
       {% for goal in goals %}{% set totals.remaining = totals.remaining + [goal.target - goal.completed, 0] | max %}{% endfor %}
       {% set total_done = goals | sum(attribute='completed') %}
-      <p><strong>{{ total_done }} atividades registradas</strong> · Meta total: {{ total_target }} · Faltam {{ totals.remaining }} nas metas diárias</p>
+      <p><strong>{{ total_done }} atividades registradas</strong> · Meta total: {{ total_target }} · Faltam {{ totals.remaining }} nas metas</p>
       {% if week == current_week %}
-        {% if today_index < 4 %}
-          {% set today = goals[today_index] %}
-          <p class="today-goal"><strong>Hoje · {{ today.day_name }}:</strong> {{ today.activity }} — {{ today.completed }} de {{ today.target }}. Faltam {{ [today.target - today.completed, 0] | max }}.</p>
-        {% else %}
+        {% if today_goal and today_goal.day != 0 %}
+          <p class="today-goal"><strong>Hoje · {{ today_goal.day_name }}:</strong> {{ today_goal.activity }} — {{ today_goal.completed }} de {{ today_goal.target }}. Faltam {{ [today_goal.target - today_goal.completed, 0] | max }}.</p>
+        {% elif not today_goal %}
           <p class="today-goal">Hoje não há uma meta diária definida. Você pode registrar atividades da semana abaixo.</p>
         {% endif %}
       {% endif %}
@@ -43,13 +42,13 @@
             {% endif %}
             <div class="goal-contacts">
               {% if goal.legacy %}<p><small>{{ goal.legacy }} registro(s) anterior(es) sem aluno identificado.</small></p>{% endif %}
-              {% if goal.contacts %}<details><summary>{{ goal.contacts|length }} aluno(s) registrado(s)</summary><ul>{% for contact in goal.contacts %}<li>{{ contact.full_name }}{% if not contact.active %} (arquivado){% endif %}{% if week == current_week %} <form class="inline" method="post" action="{{ url_for('remove_weekly_contact', contact_id=contact.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small">Remover</button></form>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+              {% if goal.contacts %}<details><summary>{{ goal.contacts|length }} aluno(s) registrado(s)</summary><ul>{% for contact in goal.contacts %}<li>{{ contact.full_name }}{% if not contact.active %} (arquivado){% endif %}{% if week == current_week and contact.id is not none %} <form class="inline" method="post" action="{{ url_for('remove_weekly_contact', contact_id=contact.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small">Remover</button></form>{% elif week == current_week %} <a href="{{ url_for('weekly_outreach', q=contact.full_name) }}">Editar follow-up</a>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
             </div>
           </article>
         {% endfor %}
       </div>
       {% if week == current_week %}
-        <details class="goal-settings"><summary>Editar metas desta semana</summary><form method="post" action="{{ url_for('update_weekly_targets') }}" class="goal-targets"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">{% for goal in goals %}<label>{{ goal.day_name }}<input type="number" name="target_{{ goal.day }}" value="{{ goal.target }}" min="0" max="999" required></label>{% endfor %}<button class="button">Salvar metas</button></form></details>
+        <details class="goal-settings"><summary>Editar metas desta semana</summary><form method="post" action="{{ url_for('update_weekly_targets') }}" class="goal-targets"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">{% for goal in goals %}<label>{{ goal.activity }}<input type="number" name="target_{{ goal.day }}" value="{{ goal.target }}" min="0" max="{{ 1998 if goal.day == 0 else 999 }}" required></label>{% endfor %}<button class="button">Salvar metas</button></form></details>
       {% endif %}
     {% else %}
       <p>Nenhuma atividade registrada para esta semana.</p>

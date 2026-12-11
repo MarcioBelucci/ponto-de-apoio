@@ -112,7 +112,7 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(add_contact(self.db, week, 2, student_id))
         goals = week_summary(self.db, week)
         self.assertEqual((goals[0]['completed'], goals[0]['legacy']), (2, 1))
-        self.assertEqual(goals[2]['completed'], 1)
+        self.assertEqual(goals[1]['completed'], 1)
         contact_id = goals[0]['contacts'][0]['id']
         self.assertFalse(remove_contact(self.db, date(2026, 11, 16), contact_id))
         self.assertTrue(remove_contact(self.db, week, contact_id))
@@ -125,7 +125,7 @@ class ServiceTests(unittest.TestCase):
             add_student(self.db, name)
             student_id = self.db.execute('SELECT id FROM students WHERE full_name=?', (name,)).fetchone()[0]
             self.assertEqual(add_contact(self.db, week, 2, student_id), name != 'Daniel')
-        goal = week_summary(self.db, week)[2]
+        goal = week_summary(self.db, week)[1]
         self.assertEqual((goal['completed'], goal['target']), (3, 3))
 
 

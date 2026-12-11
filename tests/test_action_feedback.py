@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
-from ponto_apoio.services.weekly_goals import monday
+from ponto_apoio.services.weekly_goals import add_contact, ensure_week, monday, week_summary
 from ponto_apoio.services.students import add_student
 from ponto_apoio.services.campaigns import create_campaign, archive_campaign
 
@@ -85,6 +85,85 @@ class ActionFeedbackTests(unittest.TestCase):
             self.assertEqual(stale_ajax.status_code, 409)
             self.assertIn('semana mudou', stale_ajax.json['message'])
         self.assertEqual(self.db.execute("SELECT outreach_type FROM weekly_outreach").fetchone()[0], 'ra')
+
+    def test_follow_up_autosave_moves_between_goals_and_keeps_one_per_week(self):
+        student = self.db.execute("SELECT id FROM students WHERE full_name='Com Telefone'").fetchone()[0]
+        week = monday(date.today())
+        url = f'/weekly-outreach/{student}'
+
+        def select(value, expected_status=200):
+            response = self.client.post(url, headers={'Accept': 'application/json'}, data={
+                '_csrf_token': 'token', 'week': week.isoformat(), 'follow_up_day': value,
+            })
+            self.assertEqual(response.status_code, expected_status)
+
+        def goal_counts():
+            return [goal['completed'] for goal in week_summary(self.db, week)]
+
+        ensure_week(self.db, week)
+        self.db.execute("UPDATE weekly_goals SET target=0 WHERE week_start=? AND day=2", (week.isoformat(),))
+        self.post(url, outreach_type='ra', week=week.isoformat())
+        select('0')
+        select('0')
+        self.assertEqual(goal_counts(), [1, 0, 0])
+        self.assertFalse(add_contact(self.db, week, 0, student))
+        self.assertIn(b'value="0" selected', self.client.get('/weekly-outreach').data)
+
+        select('2')
+        self.assertEqual(goal_counts(), [0, 1, 0])
+        select('9', expected_status=400)
+        self.assertEqual(goal_counts(), [0, 1, 0])
+        select('4')
+        self.assertEqual(goal_counts(), [0, 0, 0])
+        rows = self.db.execute("SELECT outreach_type, follow_up_day FROM weekly_outreach").fetchall()
+        self.assertEqual([tuple(row) for row in rows], [('ra', 4)])
+
+        with patch('ponto_apoio.routes.weekly_outreach.date', wraps=date) as calendar:
+            calendar.today.return_value = week + timedelta(weeks=1)
+            history = self.client.get(f'/weekly-outreach?week={week.isoformat()}')
+            self.assertIn('Padrão', history.get_data(as_text=True))
+            self.assertNotIn(b'name="follow_up_day"', history.data)
+            select('3', expected_status=409)
+        select('')
+        self.assertIsNone(self.db.execute("SELECT follow_up_day FROM weekly_outreach").fetchone()[0])
+
+    def test_personalized_follow_up_combines_legacy_days_in_one_goal(self):
+        week = monday(date.today())
+        ensure_week(self.db, week)
+        self.db.execute("UPDATE weekly_goals SET target=1 WHERE week_start=? AND day=0", (week.isoformat(),))
+        self.db.commit()
+        students = self.db.execute("SELECT id FROM students ORDER BY id").fetchall()
+        self.db.execute("INSERT INTO weekly_outreach (week_start, student_id, follow_up_day) VALUES (?, ?, 1)",
+                        (week.isoformat(), students[0]["id"]))
+        self.db.executemany("INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+                            [(week.isoformat(), day, students[0]["id"]) for day in (0, 1)])
+        response = self.client.post(f'/weekly-outreach/{students[1]["id"]}', headers={'Accept': 'application/json'}, data={
+            '_csrf_token': 'token', 'week': week.isoformat(), 'follow_up_day': '0',
+        })
+        self.assertEqual(response.status_code, 200)
+
+        goals = week_summary(self.db, week)
+        self.assertEqual([goal['completed'] for goal in goals], [2, 0, 0])
+        self.assertEqual(goals[0]['target'], 6)
+        self.assertEqual(len(goals[0]['contacts']), 2)
+        self.assertFalse(add_contact(self.db, week, 1, students[0]["id"]))
+        with patch('ponto_apoio.routes.dashboard.get_db', return_value=self.db):
+            page = self.client.get('/').get_data(as_text=True)
+            self.assertIn('2 de 6', page)
+            self.assertNotIn('Segunda-feira', page)
+            self.assertNotIn('Terça-feira', page)
+            self.assertIn('name="target_0" value="6"', page)
+            self.assertNotIn('name="target_1"', page)
+            self.post('/weekly-goals/targets', target_0='12', target_2='3', target_3='5')
+        self.assertEqual(week_summary(self.db, week)[0]['target'], 12)
+
+        response = self.client.get('/weekly-outreach')
+        html = response.get_data(as_text=True)
+        self.assertEqual(html.count('value="0" selected'), 2)
+        self.assertEqual(html.count('1 Pillar - Personalizado'), 2)
+        self.assertEqual(html.count('2 Pillar - Convite à chamada de vídeo'), 2)
+        self.assertEqual(html.count('3 Pillar - Mensagem de parabéns'), 2)
+        self.assertNotIn('value="1"', html.split('name="follow_up_day"', 1)[1].split('</select>', 1)[0])
 
     def test_nonexistent_student_and_campaign_report_error(self):
         for response in (
