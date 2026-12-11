@@ -24,10 +24,11 @@
       {% set total_done = goals | sum(attribute='completed') %}
       <p><strong>{{ total_done }} atividades registradas</strong> · Meta total: {{ total_target }} · Faltam {{ totals.remaining }} nas metas</p>
       {% if week == current_week %}
+        <p><a href="{{ url_for('weekly_outreach') }}">Registrar follow-ups em Acompanhamento</a></p>
         {% if today_goal and today_goal.day != 0 %}
           <p class="today-goal"><strong>Hoje · {{ today_goal.day_name }}:</strong> {{ today_goal.activity }} — {{ today_goal.completed }} de {{ today_goal.target }}. Faltam {{ [today_goal.target - today_goal.completed, 0] | max }}.</p>
         {% elif not today_goal %}
-          <p class="today-goal">Hoje não há uma meta diária definida. Você pode registrar atividades da semana abaixo.</p>
+          <p class="today-goal">Hoje não há uma meta diária definida.</p>
         {% endif %}
       {% endif %}
       <div class="goal-list">
@@ -35,14 +36,26 @@
           <article class="goal-row">
             <div><strong>{{ goal.day_name }}</strong><br>{{ goal.activity }}<br><small>{{ goal.completed }} de {{ goal.target }} · Faltam {{ [goal.target - goal.completed, 0] | max }}{% if goal.completed > goal.target %} · {{ goal.completed - goal.target }} acima da meta{% endif %}</small></div>
             <progress max="{{ goal.target if goal.target else 1 }}" value="{{ [goal.completed, goal.target] | min }}" aria-label="Progresso de {{ goal.day_name }}"></progress>
-            {% if week == current_week %}
-              <div class="goal-actions">
-                <form method="post" action="{{ url_for('add_weekly_contact') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ goal.day }}"><label>Aluno<select name="student_id" required {% if not students or goal.completed >= goal.target %}disabled{% endif %}><option value="">{{ 'Meta atingida' if goal.completed >= goal.target else 'Selecione o aluno' }}</option>{% for student in students %}<option value="{{ student.id }}">{{ student.full_name }}</option>{% endfor %}</select></label><button class="button primary small" {% if not students or goal.completed >= goal.target %}disabled{% endif %}>{{ 'Meta atingida' if goal.completed >= goal.target else 'Registrar contato' }}</button></form>
-              </div>
-            {% endif %}
             <div class="goal-contacts">
-              {% if goal.legacy %}<p><small>{{ goal.legacy }} registro(s) anterior(es) sem aluno identificado.</small></p>{% endif %}
-              {% if goal.contacts %}<details><summary>{{ goal.contacts|length }} aluno(s) registrado(s)</summary><ul>{% for contact in goal.contacts %}<li>{{ contact.full_name }}{% if not contact.active %} (arquivado){% endif %}{% if week == current_week and contact.id is not none %} <form class="inline" method="post" action="{{ url_for('remove_weekly_contact', contact_id=contact.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small">Remover</button></form>{% elif week == current_week %} <a href="{{ url_for('weekly_outreach', q=contact.full_name) }}">Editar follow-up</a>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+              <strong>Alunos registrados</strong>
+              {% if goal.contacts %}
+                <ul>
+                  {% for contact in goal.contacts %}
+                    <li>
+                      {{ contact.full_name }}{% if not contact.active %} (arquivado){% endif %}
+                      {% if week == current_week and contact.id is not none %}
+                        <form class="inline" method="post" action="{{ url_for('remove_weekly_contact', contact_id=contact.id) }}">
+                          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                          <button class="button small">Remover registro manual</button>
+                        </form>
+                      {% endif %}
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p>Nenhum aluno registrado.</p>
+              {% endif %}
+              {% if goal.legacy %}<small>{{ goal.legacy }} registro(s) anterior(es) sem aluno identificado.</small>{% endif %}
             </div>
           </article>
         {% endfor %}

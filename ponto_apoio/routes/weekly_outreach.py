@@ -7,7 +7,7 @@ from flask import flash, jsonify, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
 from ponto_apoio.services.students import normalize_search
-from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES, ensure_week, monday
+from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES, GOAL_DAYS, ensure_week, monday, week_summary
 from ponto_apoio.services.weekly_outreach import (
     OUTREACH_TYPES, RESPONSE_STATUSES, list_weekly_outreach, set_follow_up, set_outreach_type, set_response_status,
 )
@@ -63,8 +63,16 @@ def register_weekly_outreach_routes(app):
         elif response_status in RESPONSE_STATUSES or response_status == "":
             changed = set_response_status(db, week, student_id, response_status or None)
         elif follow_up in follow_up_days or follow_up == "":
-            ensure_week(db, week)
-            changed = set_follow_up(db, week, student_id, follow_up_days.get(follow_up))
+            day = follow_up_days.get(follow_up)
+            if day in GOAL_DAYS:
+                ensure_week(db, week)
+                db.execute("BEGIN IMMEDIATE")
+                goal = next(goal for goal in week_summary(db, week) if goal["day"] == day)
+                already_counted = any(contact["student_id"] == student_id for contact in goal["contacts"])
+                if goal["completed"] >= goal["target"] and not already_counted:
+                    db.rollback()
+                    return result(f"Meta de {goal['activity'].lower()} atingida.", 409)
+            changed = set_follow_up(db, week, student_id, day)
         else:
             return result(invalid, 400)
 

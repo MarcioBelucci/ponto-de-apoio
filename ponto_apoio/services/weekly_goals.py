@@ -51,7 +51,7 @@ def week_summary(db, week):
                 UNION ALL
                 SELECT student_id, NULL FROM weekly_outreach WHERE week_start=:week AND follow_up_day BETWEEN :day AND :last_day
             )
-            SELECT MAX(matches.id) AS id, students.full_name, students.active
+            SELECT MAX(matches.id) AS id, students.id AS student_id, students.full_name, students.active
             FROM matches JOIN students ON students.id=matches.student_id
             GROUP BY students.id
             ORDER BY students.full_name COLLATE NOCASE
