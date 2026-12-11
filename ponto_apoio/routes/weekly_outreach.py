@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
@@ -39,9 +39,14 @@ def register_weekly_outreach_routes(app):
     def update_weekly_outreach(student_id):
         week = monday(date.today())
         destination = url_for("weekly_outreach", q=request.form.get("q"), page=request.form.get("page"))
-        if request.form.get("week") != week.isoformat():
-            flash("A semana mudou. Confira os registros da semana atual antes de continuar.", "error")
+        def result(message, status=200):
+            if request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json":
+                return jsonify(message=message), status
+            flash(message, "success" if status == 200 else "error")
             return redirect(destination)
+
+        if request.form.get("week") != week.isoformat():
+            return result("A semana mudou. Atualize a página para continuar.", 409)
 
         outreach_type = request.form.get("outreach_type")
         response_status = request.form.get("response_status")
@@ -51,10 +56,9 @@ def register_weekly_outreach_routes(app):
         elif outreach_type is None and (response_status in RESPONSE_STATUSES or response_status == ""):
             changed = set_response_status(db, week, student_id, response_status or None)
         else:
-            flash("Escolha um tipo de outreach ou um status de conversa válido.", "error")
-            return redirect(destination)
+            return result("Escolha um tipo de outreach ou um status de conversa válido.", 400)
 
         db.commit()
-        flash("Registro atualizado." if changed else "Aluno ativo não encontrado.",
-              "success" if changed else "error")
-        return redirect(destination)
+        if not changed:
+            return result("Aluno ativo não encontrado.", 404)
+        return result("Salvo.")
