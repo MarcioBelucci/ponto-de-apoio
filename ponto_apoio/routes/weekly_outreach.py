@@ -9,7 +9,8 @@ from ponto_apoio.pagination import paginate
 from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES, GOAL_DAYS, ensure_week, monday, week_summary
 from ponto_apoio.services.weekly_outreach import (
-    OUTREACH_TYPES, RESPONSE_STATUSES, list_weekly_outreach, set_follow_up, set_outreach_type, set_response_status,
+    DOCUMENTATION_FIELDS, OUTREACH_TYPES, RESPONSE_STATUSES, list_weekly_outreach,
+    set_documentation, set_follow_up, set_outreach_type, set_response_status,
 )
 
 
@@ -33,7 +34,7 @@ def register_weekly_outreach_routes(app):
             "weekly_outreach.html", students=students, week=week, current_week=current_week,
             previous_week=previous_week, next_week=next_week, outreach_types=OUTREACH_TYPES,
             response_statuses=RESPONSE_STATUSES, follow_up_types=FOLLOW_UP_TYPES,
-            search=search, total=total, page=page, pages=pages,
+            documentation_fields=DOCUMENTATION_FIELDS, search=search, total=total, page=page, pages=pages,
         )
 
     @app.post("/weekly-outreach/<int:student_id>")
@@ -52,8 +53,10 @@ def register_weekly_outreach_routes(app):
         outreach_type = request.form.get("outreach_type")
         response_status = request.form.get("response_status")
         follow_up = request.form.get("follow_up_day")
-        invalid = "Escolha um tipo de outreach, um status de conversa ou um follow-up válido."
-        if sum(value is not None for value in (outreach_type, response_status, follow_up)) != 1:
+        documentation = request.form.get("documentation")
+        documented = request.form.get("documented")
+        invalid = "Seleção inválida para o acompanhamento."
+        if sum(value is not None for value in (outreach_type, response_status, follow_up, documentation)) != 1:
             return result(invalid, 400)
 
         db = get_db()
@@ -62,6 +65,8 @@ def register_weekly_outreach_routes(app):
             changed = set_outreach_type(db, week, student_id, outreach_type)
         elif response_status in RESPONSE_STATUSES or response_status == "":
             changed = set_response_status(db, week, student_id, response_status or None)
+        elif documentation in DOCUMENTATION_FIELDS and documented in (None, "1"):
+            changed = set_documentation(db, week, student_id, documentation, documented == "1")
         elif follow_up in follow_up_days or follow_up == "":
             day = follow_up_days.get(follow_up)
             if day in GOAL_DAYS:

@@ -186,13 +186,20 @@ def merge_students(db, source_id, target_id):
             db.execute("UPDATE weekly_contacts SET student_id=? WHERE id=?", (target_id, contact["id"]))
     db.execute(
         """
-        INSERT INTO weekly_outreach (week_start, student_id, outreach_type, response_status, follow_up_day)
-        SELECT week_start, ?, outreach_type, response_status, follow_up_day
+        INSERT INTO weekly_outreach (
+            week_start, student_id, outreach_type, response_status, follow_up_day,
+            doc_initial, doc_significant, doc_final
+        )
+        SELECT week_start, ?, outreach_type, response_status, follow_up_day,
+               doc_initial, doc_significant, doc_final
         FROM weekly_outreach WHERE student_id=?
         ON CONFLICT (week_start, student_id) DO UPDATE SET
             outreach_type=COALESCE(weekly_outreach.outreach_type, excluded.outreach_type),
             response_status=COALESCE(weekly_outreach.response_status, excluded.response_status),
-            follow_up_day=COALESCE(weekly_outreach.follow_up_day, excluded.follow_up_day)
+            follow_up_day=COALESCE(weekly_outreach.follow_up_day, excluded.follow_up_day),
+            doc_initial=MAX(weekly_outreach.doc_initial, excluded.doc_initial),
+            doc_significant=MAX(weekly_outreach.doc_significant, excluded.doc_significant),
+            doc_final=MAX(weekly_outreach.doc_final, excluded.doc_final)
         """,
         (target_id, source_id),
     )
