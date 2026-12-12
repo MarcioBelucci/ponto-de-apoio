@@ -1,7 +1,8 @@
 for (const form of document.querySelectorAll('[data-autosave]')) {
-    const select = form.querySelector('select');
+    const control = form.querySelector('select, input[type="checkbox"]');
+    const property = control.type === 'checkbox' ? 'checked' : 'value';
     const status = form.querySelector('[role="status"]');
-    let savedValue = select.value;
+    let savedValue = control[property];
     let saving = false;
 
     form.addEventListener('submit', async (event) => {
@@ -10,9 +11,9 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
             return;
         }
 
-        const value = select.value;
+        const value = control[property];
         saving = true;
-        select.setAttribute('aria-busy', 'true');
+        control.setAttribute('aria-busy', 'true');
         status.textContent = 'Salvando…';
 
         try {
@@ -32,20 +33,20 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
             restoreValue('Não foi possível confirmar o salvamento. Atualize a página ou tente novamente.');
         } finally {
             saving = false;
-            select.removeAttribute('aria-busy');
-            if (select.value !== savedValue) {
+            control.removeAttribute('aria-busy');
+            if (control[property] !== savedValue) {
                 form.requestSubmit();
             }
         }
 
         function restoreValue(message) {
-            if (select.value === value) {
-                select.value = savedValue;
+            if (control[property] === value) {
+                control[property] = savedValue;
             }
             status.textContent = message;
         }
     });
 
-    select.addEventListener('change', () => form.requestSubmit());
+    control.addEventListener('change', () => form.requestSubmit());
     form.querySelector('button').remove();
 }

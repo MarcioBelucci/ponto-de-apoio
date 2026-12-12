@@ -180,6 +180,45 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual(html.count('3 Pillar - Mensagem de parabéns'), 2)
         self.assertNotIn('value="1"', html.split('name="follow_up_day"', 1)[1].split('</select>', 1)[0])
 
+    def test_documentation_autosave_is_independent_by_student_and_week(self):
+        student = self.db.execute("SELECT id FROM students WHERE full_name='Com Telefone'").fetchone()[0]
+        week = monday(date.today())
+        url = f'/weekly-outreach/{student}'
+
+        def save(field, checked, expected_status=200, selected_week=week):
+            fields = {'_csrf_token': 'token', 'week': selected_week.isoformat(), 'documentation': field}
+            if checked:
+                fields['documented'] = '1'
+            response = self.client.post(url, data=fields, headers={'Accept': 'application/json'})
+            self.assertEqual(response.status_code, expected_status)
+
+        save('doc_initial', True)
+        save('doc_final', True)
+        save('doc_significant', True)
+        save('doc_initial', False)
+        save('unknown', True, 400)
+
+        records = self.db.execute(
+            "SELECT student_id, doc_initial, doc_significant, doc_final FROM weekly_outreach"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in records], [(student, 0, 1, 1)])
+        html = self.client.get('/weekly-outreach?q=Com+Telefone').get_data(as_text=True)
+        self.assertIn('aria-label="DOC Final de Com Telefone" checked', html)
+        self.assertIn('aria-label="DOC Significativa de Com Telefone" checked', html)
+        self.assertNotIn('aria-label="DOC Inicial de Com Telefone" checked', html)
+
+        next_week = week + timedelta(weeks=1)
+        with patch('ponto_apoio.routes.weekly_outreach.date', wraps=date) as calendar:
+            calendar.today.return_value = next_week
+            self.assertNotIn('aria-label="DOC Final de Com Telefone" checked',
+                             self.client.get('/weekly-outreach').get_data(as_text=True))
+            save('doc_final', False, 409)
+            save('doc_initial', True, selected_week=next_week)
+            history = self.client.get(f'/weekly-outreach?week={week.isoformat()}').get_data(as_text=True)
+            self.assertIn('DOC Final · Feita', history)
+            self.assertIn('DOC Inicial · Pendente', history)
+            self.assertNotIn('name="documented"', history)
+
     def test_nonexistent_student_and_campaign_report_error(self):
         for response in (
             self.post('/students/999/edit', full_name='Teste'),

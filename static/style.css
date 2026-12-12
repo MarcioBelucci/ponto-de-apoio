@@ -10,6 +10,10 @@
 }
 
 .weekly-panel { margin-bottom: 1.9rem; }
+.weekly-documentation label { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-weight: 500; }
+.weekly-documentation input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--green); }
+.weekly-documentation form + form { margin-top: 0.5rem; }
+.weekly-documentation ul { margin: 0; padding-inline-start: 1.25rem; }
 .today-goal { padding: 1rem; border-radius: 0.5rem; background: var(--soft); }
 .goal-row { display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(6rem, 1fr) minmax(10rem, 1.4fr); gap: 1rem; align-items: start; padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
 .goal-row progress { width: 100%; align-self: center; accent-color: var(--green); }

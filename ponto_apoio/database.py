@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS weekly_outreach (
     outreach_type TEXT CHECK(outreach_type IN ('weekly', 'ra', 'personalized')),
     response_status TEXT CHECK(response_status IN ('unanswered', 'thanks', 'moderate', 'impactful')),
     follow_up_day INTEGER CHECK(follow_up_day BETWEEN 0 AND 4),
+    doc_initial INTEGER NOT NULL DEFAULT 0 CHECK(doc_initial IN (0, 1)),
+    doc_significant INTEGER NOT NULL DEFAULT 0 CHECK(doc_significant IN (0, 1)),
+    doc_final INTEGER NOT NULL DEFAULT 0 CHECK(doc_final IN (0, 1)),
     PRIMARY KEY (week_start, student_id)
 );
 CREATE TABLE IF NOT EXISTS weekly_contacts (
@@ -120,6 +123,9 @@ def init_db():
     weekly_columns = {row[1] for row in db.execute("PRAGMA table_info(weekly_outreach)")}
     if "follow_up_day" not in weekly_columns:
         db.execute("ALTER TABLE weekly_outreach ADD COLUMN follow_up_day INTEGER CHECK(follow_up_day BETWEEN 0 AND 4)")
+    for column in ("doc_initial", "doc_significant", "doc_final"):
+        if column not in weekly_columns:
+            db.execute(f"ALTER TABLE weekly_outreach ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0 CHECK({column} IN (0, 1))")
     db.commit()
 
 

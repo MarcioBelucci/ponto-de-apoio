@@ -51,6 +51,8 @@ class MergeTests(unittest.TestCase):
                 ('2026-11-23', self.target, 'ra', None),
             ],
         )
+        self.db.execute("UPDATE weekly_outreach SET doc_initial=1 WHERE student_id=?", (self.source,))
+        self.db.execute("UPDATE weekly_outreach SET doc_final=1 WHERE student_id=?", (self.target,))
         self.db.commit()
         url = f'/students/{self.source}/merge'
         self.assertIn(b'222', self.client.get(url).data)
@@ -76,6 +78,10 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(len(snapshot['source_weekly_outreach']), 2)
         self.assertEqual(len(snapshot['target_weekly_outreach']), 1)
         self.assertEqual(len(snapshot['target_contacts']), 1)
+        flags = self.db.execute(
+            "SELECT doc_initial, doc_significant, doc_final FROM weekly_outreach WHERE week_start='2026-11-23'"
+        ).fetchone()
+        self.assertEqual(tuple(flags), (1, 0, 1))
         self.assertEqual(self.db.execute('PRAGMA foreign_key_check').fetchall(), [])
 
     def test_archived_name_import_is_flagged_and_no_duplicate_created(self):
@@ -96,7 +102,7 @@ class MergeTests(unittest.TestCase):
                 init_db()
             self.assertIn('merged_into', [row[1] for row in old_db.execute('PRAGMA table_info(students)')])
             self.assertEqual(old_db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='student_merges'").fetchone()[0], 1)
-            self.assertEqual(old_db.execute("SELECT outreach_type, response_status, follow_up_day FROM weekly_outreach").fetchone(), ("ra", "thanks", None))
+            self.assertEqual(old_db.execute("SELECT outreach_type, response_status, follow_up_day, doc_initial, doc_significant, doc_final FROM weekly_outreach").fetchone(), ("ra", "thanks", None, 0, 0, 0))
         finally:
             old_db.close()
 

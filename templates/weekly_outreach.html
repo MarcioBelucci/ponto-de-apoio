@@ -1,6 +1,12 @@
 {% extends 'base.html' %}
 {% block title %}Acompanhamento semanal · Ponto de Apoio{% endblock %}
 {% block content %}
+{% macro autosave_fields() %}
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="week" value="{{ week.isoformat() }}">
+  <input type="hidden" name="q" value="{{ search }}">
+  <input type="hidden" name="page" value="{{ page }}">
+{% endmacro %}
 <div class="page-heading">
   <div>
     <h1>Acompanhamento semanal</h1>
@@ -28,6 +34,7 @@
         <th scope="col" role="columnheader">Outreach principal</th>
         <th scope="col" role="columnheader">Status da conversa</th>
         <th scope="col" role="columnheader">Follow-up</th>
+        <th scope="col" role="columnheader">Documentação</th>
       </tr></thead>
       <tbody role="rowgroup">
         {% for student in students %}
@@ -43,10 +50,7 @@
                 <span class="recipient-label" aria-hidden="true">{{ field_label }}</span>
                 {% if editable %}
                   <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="week" value="{{ week.isoformat() }}">
-                    <input type="hidden" name="q" value="{{ search }}">
-                    <input type="hidden" name="page" value="{{ page }}">
+                    {{ autosave_fields() }}
                     <select name="{{ field }}" aria-label="{{ field_label }} de {{ student.full_name }}"{% if field == 'outreach_type' %} required{% endif %}>
                       <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if student[field] is none %} selected{% endif %}>{{ empty_label }}</option>
                       {% for value, label in options.items() %}
@@ -61,6 +65,29 @@
                 {% endif %}
               </td>
             {% endfor %}
+            <td role="cell" class="weekly-documentation">
+              <span class="recipient-label" aria-hidden="true">Documentação</span>
+              {% if editable %}
+                {% for field, label in documentation_fields.items() %}
+                  <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
+                    {{ autosave_fields() }}
+                    <input type="hidden" name="documentation" value="{{ field }}">
+                    <label>
+                      <input type="checkbox" name="documented" value="1" aria-label="{{ label }} de {{ student.full_name }}"{% if student[field] %} checked{% endif %}>
+                      {{ label }}
+                    </label>
+                    <button class="button small" aria-label="Salvar {{ label }} de {{ student.full_name }}">Salvar</button>
+                    <small role="status" aria-atomic="true"></small>
+                  </form>
+                {% endfor %}
+              {% else %}
+                <ul>
+                  {% for field, label in documentation_fields.items() %}
+                    <li>{{ label }} · {{ 'Feita' if student[field] else 'Pendente' }}</li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </td>
           </tr>
         {% endfor %}
       </tbody>
