@@ -48,8 +48,12 @@ def register_student_routes(app):
         if not student:
             abort(404)
         campaigns, contacts = student_history(db, student_id)
+        drops = db.execute(
+            "SELECT week_start, reason FROM student_drops WHERE student_id=? ORDER BY week_start DESC, id DESC",
+            (student_id,),
+        ).fetchall()
         return render_template("student_history.html", student=student, campaigns=campaigns,
-                               contacts=contacts, activities=ACTIVITIES)
+                               contacts=contacts, activities=ACTIVITIES, drops=drops)
 
     @app.post("/students", endpoint="add_student")
     def add_student_route():

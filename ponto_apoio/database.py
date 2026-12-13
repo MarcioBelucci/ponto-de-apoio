@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS weekly_contacts (
     UNIQUE(week_start, day, student_id),
     FOREIGN KEY(week_start, day) REFERENCES weekly_goals(week_start, day)
 );
+CREATE TABLE IF NOT EXISTS student_drops (
+    id INTEGER PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES students(id),
+    week_start TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS student_drops_by_student ON student_drops(student_id, week_start);
 CREATE TABLE IF NOT EXISTS student_merges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id INTEGER NOT NULL REFERENCES students(id),

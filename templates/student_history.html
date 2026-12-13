@@ -6,6 +6,16 @@
     <a class="button" href="{{ url_for('students', view='archived' if not student.active else None) }}">Voltar aos alunos</a>
   </div>
   <p>Os contatos das metas e os status dos outreaches são registrados separadamente. Um mesmo contato pode aparecer nas duas listas.</p>
+  {% if drops %}
+  <section class="panel" aria-labelledby="student-drops-title">
+    <h2 id="student-drops-title">Drops registrados</h2>
+    <ul>
+      {% for drop in drops %}
+      <li>Semana de {{ drop.week_start }} · {{ drop.reason }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
   <section class="panel" aria-labelledby="contacts-title">
     <h2 id="contacts-title">Contatos registrados nas metas</h2>
     {% if contacts %}

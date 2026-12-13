@@ -10,6 +10,7 @@ from ponto_apoio.database import init_app as init_database
 from ponto_apoio.routes.campaigns import register_campaign_routes
 from ponto_apoio.routes.backup import register_backup_routes
 from ponto_apoio.routes.dashboard import register_dashboard_routes
+from ponto_apoio.routes.drops import register_drop_routes
 from ponto_apoio.routes.students import register_student_routes
 from ponto_apoio.routes.weekly_outreach import register_weekly_outreach_routes
 
@@ -46,6 +47,7 @@ def create_app():
 
     init_database(app)
     register_dashboard_routes(app)
+    register_drop_routes(app)
     register_student_routes(app)
     register_campaign_routes(app)
     register_backup_routes(app)

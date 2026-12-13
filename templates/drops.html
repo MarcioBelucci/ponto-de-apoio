@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Drops · Ponto de Apoio{% endblock %}
+{% block content %}
+  <div class="page-heading"><div><h1>Drops</h1></div></div>
+  <section class="panel" aria-labelledby="record-drop-title">
+    <h2 id="record-drop-title">Registrar desistência</h2>
+    {% if students %}
+      <form method="post" action="{{ url_for('record_drop') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label>Aluno
+          <select name="student_id" required>
+            <option value="">Selecione um aluno</option>
+            {% for student in students %}
+              <option value="{{ student.id }}">{{ student.full_name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Data na semana da desistência
+          <input type="date" name="week" value="{{ current_week }}" max="{{ today }}" required>
+        </label>
+        <label>Motivo
+          <select name="reason" required>
+            <option value="">Selecione um motivo</option>
+            {% for reason in reasons %}
+              <option value="{{ reason }}">{{ reason }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <p>O aluno será arquivado e seu histórico ficará disponível para consulta.</p>
+        <button type="submit">Registrar e arquivar</button>
+      </form>
+    {% else %}
+      <p>Nenhum aluno ativo para registrar uma desistência.</p>
+    {% endif %}
+  </section>
+  <section class="panel" aria-labelledby="drop-history-title">
+    <h2 id="drop-history-title">Histórico de desistências</h2>
+    {% if drops %}
+      <table>
+        <thead><tr><th scope="col">Aluno</th><th scope="col">Semana iniciada em</th><th scope="col">Motivo</th></tr></thead>
+        <tbody>
+          {% for drop in drops %}
+            <tr>
+              <td><a href="{{ url_for('student_history_page', student_id=drop.student_id) }}">{{ drop.full_name }}</a></td>
+              <td><time datetime="{{ drop.week_start }}">{{ drop.week_start }}</time></td>
+              <td>{{ drop.reason }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if pages > 1 %}
+        <nav aria-label="Páginas de desistências">
+          {% if page > 1 %}<a class="button small" href="{{ url_for('drops', page=page-1) }}">Anterior</a>{% endif %}
+          <span>Página {{ page }} de {{ pages }} · {{ total }} registros</span>
+          {% if page < pages %}<a class="button small" href="{{ url_for('drops', page=page+1) }}">Próxima</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p>Nenhuma desistência registrada.</p>
+    {% endif %}
+  </section>
+{% endblock %}

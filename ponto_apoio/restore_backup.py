@@ -21,6 +21,7 @@ OPTIONAL_COLUMNS = {
     "weekly_contacts": {"id", "week_start", "day", "student_id", "created_at"},
     "pending_imports": {"token", "rows_json", "created_at"},
     "import_reports": {"token", "added", "skipped", "details_json", "created_at"},
+    "student_drops": {"id", "student_id", "week_start", "reason"},
     "student_merges": {"id", "source_id", "target_id", "snapshot", "created_at"},
 }
 
