@@ -39,6 +39,120 @@ class ActionFeedbackTests(unittest.TestCase):
     def post(self, url, **data):
         return self.client.post(url, data={'_csrf_token': 'token', **data}, follow_redirects=True)
 
+    def test_weekly_filters_combine_with_name_and_selected_week(self):
+        current = monday(date.today())
+        previous = current - timedelta(weeks=1)
+        self.db.executemany(
+            """INSERT INTO weekly_outreach
+               (week_start, student_id, outreach_type, response_status, follow_up_day)
+               SELECT ?, id, ?, ?, ? FROM students WHERE full_name=?""",
+            [
+                (previous.isoformat(), 'ra', 'unanswered', None, 'Com Telefone'),
+                (previous.isoformat(), 'ra', 'unanswered', 1, 'Sem Telefone'),
+                (current.isoformat(), 'ra', 'thanks', None, 'Com Telefone'),
+            ],
+        )
+        self.db.commit()
+        query = {
+            'week': previous.isoformat(), 'q': 'telefone',
+            'outreach': 'ra', 'response': 'unanswered', 'follow_up': 'none',
+        }
+        response = self.client.get('/weekly-outreach', query_string=query)
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<strong>Com Telefone</strong>', html)
+        self.assertNotIn('<strong>Sem Telefone</strong>', html)
+        self.assertIn('name="week" value="' + previous.isoformat() + '"', html)
+        self.assertIn('value="unanswered" selected', html)
+
+        for follow_up in ('any', '0'):
+            with self.subTest(follow_up=follow_up):
+                result = self.client.get('/weekly-outreach', query_string=dict(query, follow_up=follow_up))
+                self.assertIn('<strong>Sem Telefone</strong>', result.get_data(as_text=True))
+                self.assertNotIn('<strong>Com Telefone</strong>', result.get_data(as_text=True))
+
+        result = self.client.get('/weekly-outreach', query_string=dict(query, week=current.isoformat()))
+        self.assertIn('Nenhum aluno corresponde', result.get_data(as_text=True))
+
+    def test_weekly_filter_links_preserve_context_and_clear_only_filters(self):
+        week = monday(date.today()).isoformat()
+        for index in range(21):
+            add_student(self.db, f'Aluno Teste {index:02d}')
+        self.db.commit()
+        response = self.client.get('/weekly-outreach', query_string={
+            'week': week, 'q': 'aluno', 'outreach': 'none', 'response': 'none',
+            'documentation_pending': 'doc_initial',
+        })
+        html = response.get_data(as_text=True)
+        self.assertIn('21 aluno(s)', html)
+        self.assertIn(
+            f'week={week}&amp;q=aluno&amp;page=2&amp;outreach=none&amp;response=none'
+            '&amp;documentation_pending=doc_initial', html,
+        )
+        for label, filter_query in (
+            ('Sem outreach registrado', 'outreach=none'),
+            ('Não respondeu', 'response=unanswered'),
+            ('Com follow-up', 'follow_up=any'),
+        ):
+            with self.subTest(shortcut=label):
+                self.assertIn(
+                    f'week={week}&amp;q=aluno&amp;documentation_pending=doc_initial'
+                    f'&amp;{filter_query}">{label}</a>', html,
+                )
+        self.assertIn(f'week={week}&amp;q=aluno">Limpar filtros', html)
+        self.assertNotIn('<strong>Aluno Teste 20</strong>', html)
+
+    def test_pending_documentation_combines_with_week_search_and_other_filters(self):
+        current = monday(date.today())
+        previous = current - timedelta(weeks=1)
+        self.db.executemany(
+            """INSERT INTO weekly_outreach
+               (week_start, student_id, outreach_type, response_status, follow_up_day,
+                doc_initial, doc_significant, doc_final)
+               SELECT ?, id, 'ra', 'unanswered', 2, ?, ?, ? FROM students WHERE full_name=?""",
+            [
+                (previous.isoformat(), 0, 1, 0, 'Com Telefone'),
+                (previous.isoformat(), 1, 0, 1, 'Sem Telefone'),
+                (current.isoformat(), 1, 1, 1, 'Com Telefone'),
+            ],
+        )
+        self.db.commit()
+        query = {
+            'week': previous.isoformat(), 'q': 'telefone',
+            'outreach': 'ra', 'response': 'unanswered', 'follow_up': '2',
+        }
+        for field, match, excluded in (
+            ('doc_initial', 'Com Telefone', 'Sem Telefone'),
+            ('doc_significant', 'Sem Telefone', 'Com Telefone'),
+            ('doc_final', 'Com Telefone', 'Sem Telefone'),
+        ):
+            with self.subTest(field=field):
+                result = self.client.get('/weekly-outreach', query_string=dict(query, documentation_pending=field))
+                html = result.get_data(as_text=True)
+                self.assertIn(f'<strong>{match}</strong>', html)
+                self.assertNotIn(f'<strong>{excluded}</strong>', html)
+                self.assertIn(f'value="{field}" selected', html)
+
+        current_query = dict(query, week=current.isoformat(), documentation_pending='doc_initial')
+        result = self.client.get('/weekly-outreach', query_string=current_query)
+        self.assertIn('Nenhum aluno corresponde', result.get_data(as_text=True))
+
+    def test_weekly_save_redirect_preserves_valid_filters(self):
+        student_id = self.db.execute(
+            "SELECT id FROM students WHERE full_name='Com Telefone'"
+        ).fetchone()[0]
+        response = self.client.post(f'/weekly-outreach/{student_id}', data={
+            '_csrf_token': 'token', 'week': monday(date.today()).isoformat(), 'q': 'telefone',
+            'page': '2', 'response_status': 'thanks',
+            'outreach': 'invalid', 'response': 'none', 'follow_up': 'any',
+            'documentation_pending': 'doc_final',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.location,
+            '/weekly-outreach?q=telefone&page=2&response=none&follow_up=any&documentation_pending=doc_final',
+        )
+
     def test_whatsapp_web_only_for_student_with_phone(self):
         response = self.client.get(f'/campaigns/{self.campaign}')
         self.assertEqual(response.data.count(b'Abrir no WhatsApp Web'), 1)
@@ -174,11 +288,14 @@ class ActionFeedbackTests(unittest.TestCase):
 
         response = self.client.get('/weekly-outreach')
         html = response.get_data(as_text=True)
-        self.assertEqual(html.count('value="0" selected'), 2)
-        self.assertEqual(html.count('1 Pillar - Personalizado'), 2)
-        self.assertEqual(html.count('2 Pillar - Convite à chamada de vídeo'), 2)
-        self.assertEqual(html.count('3 Pillar - Mensagem de parabéns'), 2)
-        self.assertNotIn('value="1"', html.split('name="follow_up_day"', 1)[1].split('</select>', 1)[0])
+        controls = [section.split('</select>', 1)[0] for section in html.split('name="follow_up_day"')[1:]]
+        self.assertEqual(len(controls), 2)
+        for control in controls:
+            self.assertIn('value="0" selected', control)
+            self.assertEqual(control.count('1 Pillar - Personalizado'), 1)
+            self.assertEqual(control.count('2 Pillar - Convite à chamada de vídeo'), 1)
+            self.assertEqual(control.count('3 Pillar - Mensagem de parabéns'), 1)
+            self.assertNotIn('value="1"', control)
 
     def test_documentation_autosave_is_independent_by_student_and_week(self):
         student = self.db.execute("SELECT id FROM students WHERE full_name='Com Telefone'").fetchone()[0]

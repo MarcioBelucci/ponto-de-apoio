@@ -14,6 +14,38 @@ from ponto_apoio.services.weekly_outreach import (
 )
 
 
+WEEKLY_FILTERS = {
+    "outreach": ("Outreach principal", "outreach_type", {"none": "Sem registro", **OUTREACH_TYPES}),
+    "response": ("Status da conversa", "response_status", {"none": "Sem status registrado", **RESPONSE_STATUSES}),
+    "follow_up": ("Follow-up", "follow_up_day", {
+        "none": "Sem follow-up",
+        "any": "Qualquer follow-up registrado",
+        **{str(day): label for day, label in FOLLOW_UP_TYPES.items()},
+    }),
+    "documentation_pending": ("Documentação pendente", None, DOCUMENTATION_FIELDS),
+}
+
+
+def selected_filters(params):
+    return {name: params[name] for name, (_, _, options) in WEEKLY_FILTERS.items() if params.get(name) in options}
+
+
+def matches_filters(student, filters):
+    for name, selected in filters.items():
+        if name == "documentation_pending":
+            if student[selected]:
+                return False
+            continue
+
+        value = student[WEEKLY_FILTERS[name][1]]
+        if selected == "any":
+            if value is None:
+                return False
+        elif selected != ("none" if value is None else str(value)):
+            return False
+    return True
+
+
 def register_weekly_outreach_routes(app):
     @app.get("/weekly-outreach")
     def weekly_outreach():
@@ -28,19 +60,29 @@ def register_weekly_outreach_routes(app):
         search = request.args.get("q", "").strip()
         terms = normalize_search(search).split()
         rows = list_weekly_outreach(get_db(), week, week == current_week)
-        filtered = [row for row in rows if all(term in normalize_search(row["full_name"]) for term in terms)]
+        filters = selected_filters(request.args)
+        filtered = [
+            row for row in rows
+            if matches_filters(row, filters)
+            and all(term in normalize_search(row["full_name"]) for term in terms)
+        ]
         students, total, page, pages = paginate(filtered, request.args.get("page", type=int))
         return render_template(
             "weekly_outreach.html", students=students, week=week, current_week=current_week,
             previous_week=previous_week, next_week=next_week, outreach_types=OUTREACH_TYPES,
             response_statuses=RESPONSE_STATUSES, follow_up_types=FOLLOW_UP_TYPES,
             documentation_fields=DOCUMENTATION_FIELDS, search=search, total=total, page=page, pages=pages,
+            filter_options=WEEKLY_FILTERS, filters=filters,
         )
 
     @app.post("/weekly-outreach/<int:student_id>")
     def update_weekly_outreach(student_id):
         week = monday(date.today())
-        destination = url_for("weekly_outreach", q=request.form.get("q"), page=request.form.get("page"))
+        destination = url_for(
+            "weekly_outreach", q=request.form.get("q"), page=request.form.get("page"),
+            **selected_filters(request.form),
+        )
+
         def result(message, status=200):
             if request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json":
                 return jsonify(message=message), status

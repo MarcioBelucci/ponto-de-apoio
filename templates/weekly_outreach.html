@@ -6,6 +6,9 @@
   <input type="hidden" name="week" value="{{ week.isoformat() }}">
   <input type="hidden" name="q" value="{{ search }}">
   <input type="hidden" name="page" value="{{ page }}">
+  {% for name, value in filters.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
 {% endmacro %}
 <div class="page-heading">
   <div>
@@ -13,19 +16,38 @@
     <p>Semana de {{ week.strftime('%d/%m/%Y') }}{% if week == current_week %} · Semana atual{% endif %}</p>
   </div>
   <nav aria-label="Semanas">
-    {% if previous_week %}<a class="button" href="{{ url_for('weekly_outreach', week=previous_week.isoformat(), q=search) }}">Semana anterior</a>{% endif %}
+    {% if previous_week %}<a class="button" href="{{ url_for('weekly_outreach', week=previous_week.isoformat(), q=search, **filters) }}">Semana anterior</a>{% endif %}
     {% if next_week %}
-      <a class="button" href="{{ url_for('weekly_outreach', week=next_week.isoformat(), q=search) }}">Próxima semana</a>
-      <a class="button" href="{{ url_for('weekly_outreach', q=search) }}">Semana atual</a>
+      <a class="button" href="{{ url_for('weekly_outreach', week=next_week.isoformat(), q=search, **filters) }}">Próxima semana</a>
+      <a class="button" href="{{ url_for('weekly_outreach', q=search, **filters) }}">Semana atual</a>
     {% endif %}
   </nav>
 </div>
 <section class="panel">
-  <form method="get">
+  <form method="get" action="{{ url_for('weekly_outreach') }}">
     <input type="hidden" name="week" value="{{ week.isoformat() }}">
-    <label>Pesquisar aluno<input type="search" name="q" value="{{ search }}"></label>
-    <button class="button">Pesquisar</button>
+    <div class="form-grid">
+      <label>Pesquisar aluno<input type="search" name="q" value="{{ search }}"></label>
+      {% for name, (label, _, options) in filter_options.items() %}
+        <label>{{ label }}
+          <select name="{{ name }}">
+            <option value="">Todos</option>
+            {% for value, option in options.items() %}
+              <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      {% endfor %}
+    </div>
+    <button class="button primary" type="submit">Aplicar filtros</button>
+    <a class="button" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search) }}">Limpar filtros</a>
   </form>
+  {% set pending = filters.get('documentation_pending') %}
+  <p>
+    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, outreach='none') }}">Sem outreach registrado</a>
+    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, response='unanswered') }}">Não respondeu</a>
+    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, follow_up='any') }}">Com follow-up</a>
+  </p>
   {% if students %}
     <p>{{ total }} aluno(s)</p>
     <table class="recipient-table" role="table">
@@ -94,12 +116,12 @@
     </table>
     {% if pages > 1 %}
       <nav aria-label="Páginas de alunos">
-        {% if page > 1 %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page-1) }}">Anterior</a>{% endif %}
+        {% if page > 1 %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page-1, **filters) }}">Anterior</a>{% endif %}
         <span>Página {{ page }} de {{ pages }}</span>
-        {% if page < pages %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page+1) }}">Próxima</a>{% endif %}
+        {% if page < pages %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page+1, **filters) }}">Próxima</a>{% endif %}
       </nav>
     {% endif %}
-  {% else %}<p>Nenhum aluno encontrado nesta semana.</p>{% endif %}
+  {% else %}<p>{% if filters or search %}Nenhum aluno corresponde à busca e aos filtros desta semana.{% else %}Nenhum aluno encontrado nesta semana.{% endif %}</p>{% endif %}
 </section>
 <script src="{{ url_for('static', filename='weekly-outreach.js') }}" defer></script>
 {% endblock %}
