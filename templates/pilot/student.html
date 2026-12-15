@@ -12,6 +12,9 @@
         <li>
           <strong>{{ assignment.mentor }}</strong>
           · {{ 'Encerrado · Somente leitura' if assignment.ended_at else 'Atribuição atual' }}
+          {% if assignment.drop_week %}
+            <p>Desistência na semana de {{ assignment.drop_week }}{% if assignment.drop_reason %} · {{ assignment.drop_reason }}{% endif %}</p>
+          {% endif %}
           {% if assignment.demo_activity %}
             <p>{{ assignment.demo_activity }}</p>
           {% elif not weekly_history[assignment.id] %}
@@ -36,7 +39,7 @@
       {% endfor %}
     </ul>
   </section>
-  {% if supervisor and mentors %}
+  {% if supervisor and mentors and not assignments[0].ended_at %}
     <section class="panel" aria-labelledby="transfer-title">
       <h2 id="transfer-title">Transferir aluno</h2>
       <form method="post" action="{{ url_for('transfer', student_id=student_id) }}">

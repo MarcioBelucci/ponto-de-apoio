@@ -14,6 +14,7 @@
       <nav aria-label="Navegação do piloto">
         <a href="{{ url_for('portfolio') }}">Carteira</a>
         <a href="{{ url_for('pilot_weekly') }}">{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
+        {% if g.account.role == 'supervisor' %}<a href="{{ url_for('pilot_drops') }}">Drops</a>{% endif %}
       </nav>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
+from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA, assignment_history, register_pilot_weekly
 from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES
 from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS, OUTREACH_TYPES, RESPONSE_STATUSES
@@ -77,7 +78,7 @@ def create_pilot(config=None, email_auth=None):
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA foreign_keys=ON")
-        db.executescript(SCHEMA + WEEKLY_SCHEMA)
+        db.executescript(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
@@ -229,12 +230,14 @@ def create_pilot(config=None, email_auth=None):
         db = get_db()
         supervisor = g.account["role"] == "supervisor"
         assignments = db.execute("""
-            SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student
+            SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
+                   d.week_start AS drop_week, CASE WHEN ? THEN d.reason END AS drop_reason
             FROM assignments a JOIN accounts m ON a.mentor_id=m.id
             JOIN demo_students s ON a.student_id=s.id
+            LEFT JOIN pilot_drops d ON d.assignment_id=a.id
             WHERE a.student_id=? AND (? OR a.mentor_id=?)
             ORDER BY a.id DESC
-        """, (student_id, supervisor, g.account["id"])).fetchall()
+        """, (supervisor, student_id, supervisor, g.account["id"])).fetchall()
         if not assignments:
             abort(404)
         mentors = db.execute(
@@ -303,6 +306,7 @@ def create_pilot(config=None, email_auth=None):
         return redirect(url_for("portfolio"))
 
     register_pilot_weekly(app, get_db)
+    register_pilot_drops(app, get_db)
     return app
 
 

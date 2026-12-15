@@ -1,0 +1,69 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Drops{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Drops</h1></div>
+  <section class="panel" aria-labelledby="record-drop-title">
+    <h2 id="record-drop-title">Registrar desistência</h2>
+    {% if assignments %}
+      <form method="post" action="{{ url_for('pilot_drops') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <label>Aluno e mentor atual
+            <select name="assignment_id" required>
+              <option value="">Selecione um aluno</option>
+              {% for assignment in assignments %}
+                <option value="{{ assignment.id }}">{{ assignment.student }} · {{ assignment.mentor }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Data na semana da desistência
+            <input type="date" name="week" value="{{ current_week }}" max="{{ today }}" required>
+          </label>
+          <label>Motivo
+            <select name="reason" required>
+              <option value="">Selecione um motivo</option>
+              {% for reason in reasons %}
+                <option value="{{ reason }}">{{ reason }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        <p>A atribuição será encerrada. As ações anteriores e os follow-ups contabilizados ficam no histórico.</p>
+        <button class="button primary" type="submit">Registrar desistência</button>
+      </form>
+    {% else %}
+      <p>Nenhum aluno com atribuição ativa.</p>
+    {% endif %}
+  </section>
+  <section class="panel" aria-labelledby="drop-history-title">
+    <h2 id="drop-history-title">Histórico de desistências</h2>
+    {% if drops %}
+      <div class="pilot-table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">Aluno</th><th scope="col">Mentor</th><th scope="col">Semana iniciada em</th><th scope="col">Motivo</th></tr>
+          </thead>
+          <tbody>
+            {% for drop in drops %}
+              <tr>
+                <td><a href="{{ url_for('student_details', student_id=drop.student_id) }}">{{ drop.student }}</a></td>
+                <td>{{ drop.mentor }}</td>
+                <td><time datetime="{{ drop.week_start }}">{{ drop.week_start }}</time></td>
+                <td>{{ drop.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pages > 1 %}
+        <nav aria-label="Páginas de desistências">
+          {% if page > 1 %}<a class="button small" href="{{ url_for('pilot_drops', page=page-1) }}">Anterior</a>{% endif %}
+          <span>Página {{ page }} de {{ pages }}</span>
+          {% if page < pages %}<a class="button small" href="{{ url_for('pilot_drops', page=page+1) }}">Próxima</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p>Nenhuma desistência registrada.</p>
+    {% endif %}
+  </section>
+{% endblock %}

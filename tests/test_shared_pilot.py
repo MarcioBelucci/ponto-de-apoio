@@ -246,6 +246,62 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(sum(goal["completed"] for goal in progress), 0)
         self.assertIn(b"data-team-followups>1</td>", supervisor.get("/acompanhamento").data)
 
+    def test_drop_closes_current_assignment_and_preserves_both_mentors_followups(self):
+        supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "follow_up_day", "0").status_code, 200)
+        self.assertEqual(supervisor.post("/alunos/1/transferir", data={
+            "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
+        }).status_code, 302)
+        self.assertEqual(self.save_weekly(mentor_two, 3, "follow_up_day", "2").status_code, 200)
+
+        form = supervisor.get("/drops")
+        self.assertIn(b'<option value="3">Ana Exemplo', form.data)
+        self.assertNotIn(b'<option value="1">Ana Exemplo', form.data)
+        week = current_week().isoformat()
+        payload = {"_csrf": csrf(form), "assignment_id": 3, "week": week, "reason": "Financeiro"}
+        result = supervisor.post("/drops", data=payload, follow_redirects=True)
+        self.assertIn("Desistência registrada", result.get_data(as_text=True))
+        self.assertNotIn(b'<option value="3">Ana Exemplo', result.data)
+        self.assertEqual(self.save_weekly(mentor_two, 3, "follow_up_day", "").status_code, 404)
+        self.assertEqual(mentor_two.get("/drops").status_code, 403)
+
+        self.assertIn(b"Hist", mentor_two.get("/").data)
+        self.assertIn(b"data-team-followups>2</td>", supervisor.get("/acompanhamento").data)
+        self.assertEqual(mentor_one.get("/acompanhamento/metas").json["goals"][0]["completed"], 1)
+        self.assertEqual(mentor_two.get("/acompanhamento/metas").json["goals"][1]["completed"], 1)
+        detail = supervisor.get("/alunos/1").get_data(as_text=True)
+        self.assertIn("1 Pillar - Personalizado", detail)
+        self.assertIn("2 Pillar - Convite à chamada de vídeo", detail)
+        self.assertIn(f"Desistência na semana de {week} · Financeiro", detail)
+        self.assertNotIn("Confirmar transferência", detail)
+        self.assertNotIn(b"Financeiro", mentor_two.get("/alunos/1").data)
+        self.assertNotIn(b"Financeiro", mentor_one.get("/alunos/1").data)
+
+        duplicate = supervisor.post("/drops", data=payload, follow_redirects=True)
+        self.assertIn("A atribuição já foi encerrada", duplicate.get_data(as_text=True))
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db:
+            stored = db.execute("SELECT assignment_id, week_start, reason FROM pilot_drops").fetchall()
+            self.assertEqual(stored, [(3, week, "Financeiro")])
+
+    def test_drop_rejects_unauthorized_and_invalid_requests(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        form = supervisor.get("/drops")
+        for option in ("Gathering", "Financeiro", "Problemas emocionais", "Problemas técnicos do portal",
+                       "Falta de recurso tecnológico", "Dificuldade de adaptação", "Não quis relatar", "Outro"):
+            self.assertIn(option, form.get_data(as_text=True))
+        week = current_week()
+        payload = {"assignment_id": 1, "week": week.isoformat(), "reason": "Outro"}
+        self.assertEqual(mentor.post("/drops", data={"_csrf": csrf(mentor.get("/")), **payload}).status_code, 403)
+        payload["_csrf"] = csrf(form)
+        for overrides in ({"week": (week - timedelta(weeks=1)).isoformat()},
+                          {"week": "2999-01-01"}, {"reason": "inválido"}, {"assignment_id": 999}):
+            with self.subTest(overrides=overrides):
+                rejected = supervisor.post("/drops", data={**payload, **overrides}, follow_redirects=True)
+                self.assertIn(b"flash error", rejected.data)
+        self.assertEqual(self.save_weekly(mentor, 1, "doc_final", "1").status_code, 200)
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM pilot_drops").fetchone(), (0,))
+
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")
         payload = {"user": {"email": self.emails[1], "id": "remote-user"}}
