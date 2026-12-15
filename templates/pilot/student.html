@@ -1,0 +1,37 @@
+{% extends 'pilot/base.html' %}
+{% block title %}{{ assignments[0].student }}{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <h1>{{ assignments[0].student }}</h1>
+    <a class="button" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
+  </div>
+  <section class="panel" aria-labelledby="history-title">
+    <h2 id="history-title">Histórico de atendimento</h2>
+    <ul>
+      {% for assignment in assignments %}
+        <li>
+          <strong>{{ assignment.mentor }}</strong>
+          · {{ 'Encerrado · Somente leitura' if assignment.ended_at else 'Atribuição atual' }}
+          <p>{{ assignment.demo_activity or 'Nenhuma ação registrada nesta atribuição.' }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% if supervisor and mentors %}
+    <section class="panel" aria-labelledby="transfer-title">
+      <h2 id="transfer-title">Transferir aluno</h2>
+      <form method="post" action="{{ url_for('transfer', student_id=student_id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>Novo mentor
+          <select name="mentor" required>
+            <option value="">Selecione um mentor</option>
+            {% for mentor in mentors %}
+              <option value="{{ mentor.id }}">{{ mentor.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="button primary">Confirmar transferência</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

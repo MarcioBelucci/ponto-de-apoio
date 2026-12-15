@@ -1,0 +1,28 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Entrar{% endblock %}
+{% block content %}
+  <section class="panel">
+    {% if verifying %}
+      <h1>Confirme o código</h1>
+      <p>Se seu e-mail estiver autorizado, você receberá um código de acesso.</p>
+      <form method="post" action="{{ url_for('verify') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>Código por e-mail
+          <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required>
+        </label>
+        <button class="button primary">Entrar</button>
+        <a class="button" href="{{ url_for('login') }}">Solicitar outro código</a>
+      </form>
+    {% else %}
+      <h1>Entrar no piloto</h1>
+      <p>Use o endereço de e-mail cadastrado no convite.</p>
+      <form method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>E-mail
+          <input type="email" name="email" autocomplete="email" maxlength="254" required>
+        </label>
+        <button class="button primary">Enviar código</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

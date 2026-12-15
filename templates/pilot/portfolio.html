@@ -1,0 +1,49 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Carteira de alunos{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Carteira de alunos</h1><p>{{ g.account.name }} · Dados fictícios</p></div>
+  </div>
+  <section class="panel" aria-labelledby="students-title">
+    <h2 id="students-title">{{ 'Alunos da equipe' if supervisor else 'Minha carteira' }}</h2>
+    {% if students %}
+      <ul>
+        {% for student in students %}
+          <li>
+            <a href="{{ url_for('student_details', student_id=student.id) }}">{{ student.name }}</a>
+            {% if not student.active %}<small> · Histórico em leitura</small>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Nenhum aluno atribuído.</p>
+    {% endif %}
+  </section>
+  {% if supervisor %}
+    <section class="panel" aria-labelledby="team-title">
+      <h2 id="team-title">Mentores</h2>
+      {% for mentor in mentors %}
+        <p><strong>{{ mentor.name }}</strong> · {{ mentor.email }}
+          {% if not mentor.enabled %} · Acesso desativado{% endif %}
+        </p>
+        {% if mentor.enabled %}
+          <form method="post" action="{{ url_for('disable_mentor', mentor_id=mentor.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button small">Desativar acesso de {{ mentor.name }}</button>
+          </form>
+        {% endif %}
+      {% endfor %}
+    </section>
+    <section class="panel" aria-labelledby="invite-title">
+      <h2 id="invite-title">Convidar mentor</h2>
+      <form method="post" action="{{ url_for('invite') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <label>Nome<input name="name" maxlength="100" required></label>
+          <label>E-mail<input type="email" name="email" maxlength="254" required></label>
+        </div>
+        <button class="button primary">Cadastrar convite</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,305 @@
+"""Piloto compartilhado com base fictícia separada do aplicativo portátil."""
+
+from contextlib import closing
+from datetime import timedelta
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import time
+from urllib.parse import urlparse
+
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+
+from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('supervisor', 'mentor')),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    auth_id TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS demo_students (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assignments (
+    id INTEGER PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES demo_students(id),
+    mentor_id INTEGER NOT NULL REFERENCES accounts(id),
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ended_at TEXT,
+    demo_activity TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_assignment ON assignments(student_id) WHERE ended_at IS NULL;
+"""
+
+EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+PENDING_SECONDS = 600
+
+
+def create_pilot(config=None, email_auth=None):
+    app = Flask(__name__, template_folder="../templates", static_folder="../static")
+    app.config.from_mapping(
+        SECRET_KEY=os.getenv("PILOT_SECRET_KEY"),
+        PILOT_DATABASE=Path(__file__).resolve().parent.parent / "data" / "shared-pilot.sqlite3",
+        PILOT_SUPERVISOR=os.getenv("PILOT_SUPERVISOR_EMAIL", ""),
+        PILOT_MENTOR_ONE=os.getenv("PILOT_MENTOR_ONE_EMAIL", ""),
+        PILOT_MENTOR_TWO=os.getenv("PILOT_MENTOR_TWO_EMAIL", ""),
+        SESSION_COOKIE_NAME="ponto_pilot_session",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SECURE=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=4),
+        SESSION_REFRESH_EACH_REQUEST=False,
+        MAX_CONTENT_LENGTH=16 * 1024,
+    )
+    app.config.update(config or {})
+    if len(app.secret_key or "") < 32:
+        raise ValueError("Defina PILOT_SECRET_KEY com pelo menos 32 caracteres aleatórios.")
+    if email_auth is None:
+        project_url = os.getenv("PILOT_SUPABASE_URL", "").strip()
+        public_key = os.getenv("PILOT_SUPABASE_KEY", "").strip()
+        parsed = urlparse(project_url)
+        if parsed.scheme != "https" or not parsed.hostname or not public_key:
+            raise ValueError("Defina PILOT_SUPABASE_URL (HTTPS) e PILOT_SUPABASE_KEY (chave publicável).")
+        email_auth = SupabaseEmailAuth(project_url, public_key)
+
+    database = Path(app.config["PILOT_DATABASE"])
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executescript(SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+                seed_pilot(db, app.config)
+
+    def get_db():
+        if "pilot_db" not in g:
+            g.pilot_db = sqlite3.connect(database)
+            g.pilot_db.row_factory = sqlite3.Row
+            g.pilot_db.execute("PRAGMA foreign_keys=ON")
+        return g.pilot_db
+
+    @app.teardown_appcontext
+    def close_db(_error):
+        db = g.pop("pilot_db", None)
+        if db is not None:
+            db.close()
+
+    def csrf_token():
+        if "_csrf" not in session:
+            session["_csrf"] = secrets.token_urlsafe(32)
+        return session["_csrf"]
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.before_request
+    def check_access():
+        if request.method == "POST":
+            expected = session.get("_csrf", "")
+            if not expected or not secrets.compare_digest(expected.encode(), request.form.get("_csrf", "").encode()):
+                abort(400)
+
+        if request.endpoint in ("login", "verify", "static", None):
+            return None
+        g.account = get_db().execute(
+            "SELECT * FROM accounts WHERE id=? AND enabled=1", (session.get("account_id"),)
+        ).fetchone()
+        if g.account is None:
+            session.clear()
+            return redirect(url_for("login"))
+        return None
+
+    @app.after_request
+    def prevent_cached_history(response):
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.route("/entrar", methods=["GET", "POST"])
+    def login():
+        if request.method == "GET":
+            return render_template("pilot/login.html", verifying=False)
+        email = request.form.get("email", "").strip().casefold()
+        account = get_db().execute(
+            "SELECT id FROM accounts WHERE email=? AND enabled=1", (email,)
+        ).fetchone()
+        # Both eligible and ineligible addresses get the same response.
+        session["pending_email"] = email if account else ""
+        session["pending_at"] = int(time.time())
+        if account:
+            try:
+                email_auth.send_code(email)
+            except AuthUnavailable:
+                app.logger.warning("O provedor não aceitou um pedido de código do piloto.")
+        return redirect(url_for("verify"))
+
+    @app.route("/confirmar", methods=["GET", "POST"])
+    def verify():
+        if not 0 <= time.time() - session.get("pending_at", 0) < PENDING_SECONDS:
+            return redirect(url_for("login"))
+        if request.method == "GET":
+            return render_template("pilot/login.html", verifying=True)
+
+        email = session.get("pending_email")
+        code = request.form.get("code", "").strip()
+        db = get_db()
+        account = db.execute(
+            "SELECT id FROM accounts WHERE email=? AND enabled=1", (email,)
+        ).fetchone()
+        if account and re.fullmatch(r"[0-9]{6,10}", code):
+            try:
+                auth_id = email_auth.verify_code(email, code)
+            except AuthUnavailable:
+                flash("Não foi possível validar o código agora. Tente novamente.", "error")
+                return redirect(url_for("verify"))
+            if auth_id:
+                with db:
+                    matched = db.execute(
+                        """UPDATE accounts SET auth_id=? WHERE id=? AND enabled=1
+                           AND (auth_id IS NULL OR auth_id=?)
+                           AND NOT EXISTS (SELECT 1 FROM accounts WHERE auth_id=? AND id<>?)""",
+                        (auth_id, account["id"], auth_id, auth_id, account["id"]),
+                    ).rowcount
+                if matched:
+                    session.clear()
+                    session["account_id"] = account["id"]
+                    session.permanent = True
+                    return redirect(url_for("portfolio"))
+
+        flash("Código inválido ou expirado. Confira o código ou solicite outro.", "error")
+        return redirect(url_for("verify"))
+
+    @app.post("/sair")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    def portfolio():
+        db = get_db()
+        supervisor = g.account["role"] == "supervisor"
+        students = db.execute("""
+            SELECT demo_students.id, demo_students.name, MAX(assignments.ended_at IS NULL) AS active
+            FROM demo_students JOIN assignments ON demo_students.id=assignments.student_id
+            WHERE ? OR assignments.mentor_id=?
+            GROUP BY demo_students.id, demo_students.name
+            ORDER BY active DESC, demo_students.name
+        """, (supervisor, g.account["id"])).fetchall()
+        mentors = db.execute(
+            "SELECT id, name, email, enabled FROM accounts WHERE role='mentor' ORDER BY name"
+        ).fetchall() if supervisor else []
+        return render_template("pilot/portfolio.html", students=students, mentors=mentors, supervisor=supervisor)
+
+    @app.get("/alunos/<int:student_id>")
+    def student_details(student_id):
+        db = get_db()
+        supervisor = g.account["role"] == "supervisor"
+        assignments = db.execute("""
+            SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student
+            FROM assignments a JOIN accounts m ON a.mentor_id=m.id
+            JOIN demo_students s ON a.student_id=s.id
+            WHERE a.student_id=? AND (? OR a.mentor_id=?)
+            ORDER BY a.id DESC
+        """, (student_id, supervisor, g.account["id"])).fetchall()
+        if not assignments:
+            abort(404)
+        mentors = db.execute(
+            "SELECT id, name FROM accounts WHERE role='mentor' AND enabled=1 ORDER BY name"
+        ).fetchall() if supervisor else []
+        return render_template(
+            "pilot/student.html", student_id=student_id, assignments=assignments,
+            supervisor=supervisor, mentors=mentors,
+        )
+
+    @app.post("/alunos/<int:student_id>/transferir")
+    def transfer(student_id):
+        if g.account["role"] != "supervisor":
+            abort(403)
+        mentor = request.form.get("mentor", type=int)
+        db = get_db()
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            assignment = db.execute(
+                "SELECT id, mentor_id FROM assignments WHERE student_id=? AND ended_at IS NULL", (student_id,)
+            ).fetchone()
+            if not assignment:
+                abort(404)
+            if not db.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND role='mentor' AND enabled=1", (mentor,)
+            ).fetchone():
+                abort(400)
+            if mentor != assignment["mentor_id"]:
+                db.execute("UPDATE assignments SET ended_at=CURRENT_TIMESTAMP WHERE id=?", (assignment["id"],))
+                db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
+                flash("Aluno transferido.", "success")
+        return redirect(url_for("student_details", student_id=student_id))
+
+    @app.post("/convites")
+    def invite():
+        if g.account["role"] != "supervisor":
+            abort(403)
+        email = request.form.get("email", "").strip().casefold()
+        name = request.form.get("name", "").strip()
+        if not name or len(name) > 100 or len(email) > 254 or not EMAIL.fullmatch(email):
+            abort(400)
+        db = get_db()
+        with db:
+            created = db.execute(
+                "INSERT INTO accounts(email, name, role) VALUES (?, ?, 'mentor') ON CONFLICT(email) DO NOTHING",
+                (email, name),
+            ).rowcount
+        if created:
+            flash("Convite cadastrado. Compartilhe o endereço de acesso com o mentor.", "success")
+        else:
+            flash("Já existe uma conta com esse e-mail.", "error")
+        return redirect(url_for("portfolio"))
+
+    @app.post("/mentores/<int:mentor_id>/desativar")
+    def disable_mentor(mentor_id):
+        if g.account["role"] != "supervisor":
+            abort(403)
+        db = get_db()
+        with db:
+            changed = db.execute(
+                "UPDATE accounts SET enabled=0 WHERE id=? AND role='mentor' AND enabled=1", (mentor_id,)
+            ).rowcount
+        if not changed:
+            abort(404)
+        flash("Acesso do mentor desativado.", "success")
+        return redirect(url_for("portfolio"))
+
+    return app
+
+
+def seed_pilot(db, config):
+    accounts = [
+        (config["PILOT_SUPERVISOR"], "Supervisora do piloto", "supervisor"),
+        (config["PILOT_MENTOR_ONE"], "Mentor 1", "mentor"),
+        (config["PILOT_MENTOR_TWO"], "Mentor 2", "mentor"),
+    ]
+    emails = [email.strip().casefold() for email, _, _ in accounts]
+    if len(set(emails)) != 3 or any(not EMAIL.fullmatch(email) or len(email) > 254 for email in emails):
+        raise ValueError("Configure três e-mails distintos para a supervisora e os dois mentores.")
+    db.executemany(
+        "INSERT INTO accounts(email, name, role) VALUES (?, ?, ?)",
+        [(email, name, role) for email, (_, name, role) in zip(emails, accounts)],
+    )
+
+    for name, email, activity in (
+        ("Ana Exemplo", emails[1], "Follow-up fictício registrado pelo Mentor 1."),
+        ("Bruno Exemplo", emails[2], "Outreach fictício registrado pelo Mentor 2."),
+    ):
+        student = db.execute("INSERT INTO demo_students(name) VALUES (?)", (name,)).lastrowid
+        db.execute(
+            """INSERT INTO assignments(student_id, mentor_id, demo_activity)
+               SELECT ?, id, ? FROM accounts WHERE email=?""",
+            (student, activity, email),
+        )
