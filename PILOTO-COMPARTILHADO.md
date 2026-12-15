@@ -31,3 +31,9 @@ Abra [http://localhost:5001](http://localhost:5001) em um navegador que aceite c
 O botão **Cadastrar convite** autoriza a conta. Compartilhe o endereço do piloto com quem foi convidado. A própria pessoa solicita o código na página de entrada, e o Supabase envia o e-mail. A desativação bloqueia também as sessões do Ponto de Apoio que estiverem abertas.
 
 Para conferir as permissões, use perfis de navegador separados. Entre como Mentor 1 e abra Ana Exemplo. Entre como Mentor 2 e tente abrir o mesmo endereço, que deve retornar 404. Pela conta da supervisora, transfira Ana para Mentor 2. Mentor 1 continua vendo sua própria ação em leitura. Mentor 2 recebe uma atribuição sem o histórico anterior. A supervisora vê os dois períodos.
+
+## Acompanhamento e metas
+
+Reinicie o piloto para criar as tabelas semanais na base existente. Na conta do mentor, abra **Acompanhamento** para registrar outreach, status, follow-up e documentação na semana atual. As atribuições encerradas e as semanas anteriores ficam em leitura. As ações fictícias do teste inicial de transferência continuam no histórico de exemplo. Os totais contam os follow-ups registrados no acompanhamento.
+
+Na conta da supervisora, abra **Resumo semanal** para ver os totais da equipe e escolher um mentor. Em **Editar metas**, os valores passam a valer na semana atual e nas seguintes. O follow-up Padrão aparece na contagem geral de follow-ups e fica fora das três metas.

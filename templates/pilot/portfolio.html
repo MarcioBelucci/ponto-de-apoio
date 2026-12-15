@@ -20,6 +20,29 @@
     {% endif %}
   </section>
   {% if supervisor %}
+    <section class="panel" aria-labelledby="register-student-title">
+      <h2 id="register-student-title">Cadastrar aluno fictício</h2>
+      {% set active_mentors = mentors|selectattr('enabled')|list %}
+      {% if active_mentors %}
+        <form method="post" action="{{ url_for('register_student') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <div class="form-grid">
+            <label>Nome do aluno<input name="name" maxlength="100" required></label>
+            <label>Mentor responsável
+              <select name="mentor" required>
+                <option value="">Selecione um mentor</option>
+                {% for mentor in active_mentors %}
+                  <option value="{{ mentor.id }}">{{ mentor.name }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </div>
+          <button class="button primary" type="submit">Cadastrar e atribuir</button>
+        </form>
+      {% else %}
+        <p>Cadastre um convite para um mentor antes de atribuir alunos.</p>
+      {% endif %}
+    </section>
     <section class="panel" aria-labelledby="team-title">
       <h2 id="team-title">Mentores</h2>
       {% for mentor in mentors %}

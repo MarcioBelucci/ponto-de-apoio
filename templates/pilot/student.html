@@ -12,7 +12,26 @@
         <li>
           <strong>{{ assignment.mentor }}</strong>
           · {{ 'Encerrado · Somente leitura' if assignment.ended_at else 'Atribuição atual' }}
-          <p>{{ assignment.demo_activity or 'Nenhuma ação registrada nesta atribuição.' }}</p>
+          {% if assignment.demo_activity %}
+            <p>{{ assignment.demo_activity }}</p>
+          {% elif not weekly_history[assignment.id] %}
+            <p>Nenhuma ação registrada nesta atribuição.</p>
+          {% endif %}
+          {% if weekly_history[assignment.id] %}
+            <ul>
+              {% for row in weekly_history[assignment.id] %}
+                <li>
+                  <strong>Semana de {{ row.week_start }}</strong>
+                  <p>{{ outreach_types.get(row.outreach_type, 'Sem outreach registrado') }} ·
+                    {{ response_statuses.get(row.response_status, 'Sem status') }} ·
+                    {{ follow_up_types.get(row.follow_up_day, 'Sem follow-up') }}</p>
+                  <p>{% for field, label in documentation_fields.items() %}
+                    {{ label }} {{ 'feita' if row[field] else 'pendente' }}{% if not loop.last %} · {% endif %}
+                  {% endfor %}</p>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>

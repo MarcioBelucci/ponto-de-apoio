@@ -1,4 +1,7 @@
+from contextlib import closing
+from datetime import timedelta
 import json
+import sqlite3
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -7,6 +10,7 @@ from unittest.mock import patch
 
 from ponto_apoio.pilot import create_pilot
 from ponto_apoio.pilot_auth import SupabaseEmailAuth
+from ponto_apoio.pilot_weekly import current_week
 
 
 class TestEmailAuth:
@@ -104,6 +108,143 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(mentor.get("/alunos/1").location, "/entrar")
         self.request_code(mentor, self.emails[1])
         self.assertNotIn(self.emails[1], self.auth.pending)
+
+    def save_weekly(self, client, assignment_id, field, value, week=None):
+        token = csrf(client.get("/acompanhamento"))
+        return client.post(f"/acompanhamento/{assignment_id}", data={
+            "_csrf": token, "week": (week or current_week()).isoformat(),
+            "field": field, "value": value,
+        }, headers={"Accept": "application/json"})
+
+    def test_manual_registration_shows_in_weekly_and_preserves_history_on_transfer(self):
+        supervisor, old_mentor, new_mentor = (self.enter(email) for email in self.emails)
+        overview = supervisor.get("/")
+        self.assertIn(b"Cadastrar aluno fict", overview.data)
+        self.assertNotIn(b"Cadastrar aluno fict", old_mentor.get("/").data)
+
+        created = supervisor.post("/alunos", data={
+            "_csrf": csrf(overview), "name": "  Clara   Exemplo  ", "mentor": 2,
+        })
+        self.assertEqual(created.location, "/alunos/3")
+        self.assertIn(b"Clara Exemplo", old_mentor.get("/acompanhamento").data)
+        self.assertNotIn(b"Clara Exemplo", new_mentor.get("/acompanhamento").data)
+        self.assertEqual(new_mentor.get(created.location).status_code, 404)
+
+        self.assertEqual(self.save_weekly(old_mentor, 3, "follow_up_day", "2").status_code, 200)
+        self.assertEqual(self.save_weekly(old_mentor, 3, "doc_final", "1").status_code, 200)
+        supervisor.post("/alunos/3/transferir", data={
+            "_csrf": csrf(supervisor.get(created.location)), "mentor": 3,
+        })
+        self.assertIn(b"Clara Exemplo", new_mentor.get("/acompanhamento").data)
+        old_history = old_mentor.get(created.location).get_data(as_text=True)
+        self.assertIn("Somente leitura", old_history)
+        self.assertIn("2 Pillar - Convite à chamada de vídeo", old_history)
+        self.assertIn("DOC Final feita", old_history)
+        new_history = new_mentor.get(created.location).get_data(as_text=True)
+        self.assertIn("Atribuição atual", new_history)
+        self.assertNotIn("DOC Final feita", new_history)
+        self.assertNotIn("2 Pillar - Convite", new_history)
+        supervisor_history = supervisor.get(created.location).get_data(as_text=True)
+        self.assertIn("DOC Final feita", supervisor_history)
+        self.assertIn("Atribuição atual", supervisor_history)
+
+    def test_manual_registration_rejects_unauthorized_or_invalid_assignments(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        self.assertEqual(mentor.post("/alunos", data={
+            "_csrf": csrf(mentor.get("/")), "name": "Clara Exemplo", "mentor": 2,
+        }).status_code, 403)
+        supervisor_token = csrf(supervisor.get("/"))
+        supervisor.post("/mentores/3/desativar", data={"_csrf": supervisor_token})
+        for name, mentor_id in ((" ", 2), ("Clara Exemplo", ""), ("Clara Exemplo", 1),
+                                ("Clara Exemplo", 3), ("Clara Exemplo", 999)):
+            with self.subTest(name=name, mentor=mentor_id):
+                result = supervisor.post("/alunos", data={
+                    "_csrf": supervisor_token, "name": name, "mentor": mentor_id,
+                }, follow_redirects=True)
+                self.assertIn(b"flash error", result.data)
+
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM demo_students").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0], 2)
+
+    def test_weekly_access_filters_and_transfer_count_both_followups(self):
+        supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
+        self.assertEqual(self.save_weekly(mentor_two, 1, "follow_up_day", "0").status_code, 404)
+        self.assertEqual(self.save_weekly(supervisor, 1, "follow_up_day", "0").status_code, 403)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "outreach_type", "ra").status_code, 200)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "response_status", "unanswered").status_code, 200)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "doc_initial", "1").status_code, 200)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "follow_up_day", "0").status_code, 200)
+        page = mentor_one.get("/acompanhamento", query_string={
+            "q": "ana", "outreach": "ra", "response": "unanswered", "follow_up": "0",
+            "documentation_pending": "doc_final",
+        }).get_data(as_text=True)
+        self.assertIn("Ana Exemplo", page)
+        self.assertNotIn("Bruno Exemplo", page)
+        empty = mentor_one.get("/acompanhamento?documentation_pending=doc_initial").get_data(as_text=True)
+        self.assertNotIn("Ana Exemplo", empty)
+
+        result = supervisor.post("/alunos/1/transferir", data={
+            "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
+        })
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(self.save_weekly(mentor_one, 1, "doc_initial", "").status_code, 404)
+        self.assertNotIn(b"Significativa de impacto", mentor_one.get("/alunos/1").data)
+        self.assertNotIn(b"1 Pillar - Personalizado", mentor_two.get("/alunos/1").data)
+        self.assertEqual(self.save_weekly(mentor_two, 3, "follow_up_day", "0").status_code, 200)
+        for mentor in (mentor_one, mentor_two):
+            goals = mentor.get("/acompanhamento/metas").json["goals"]
+            self.assertEqual(goals[0]["completed"], 1)
+        overview = supervisor.get("/acompanhamento")
+        self.assertIn(b"data-team-followups>2</td>", overview.data)
+        self.assertIn(b"1/5", overview.data)
+        self.assertIn(b"2/10", overview.data)
+        detail = supervisor.get("/acompanhamento?mentor=3")
+        self.assertIn(b"Ana Exemplo", detail.data)
+        self.assertIn(b"Editar metas", detail.data)
+
+    def test_goal_changes_apply_to_current_and_future_but_preserve_old_weeks(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        week = current_week()
+        previous = week - timedelta(weeks=1)
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
+            db.execute("UPDATE assignments SET started_at=? WHERE id=1", (previous.isoformat() + " 03:00:00",))
+            db.execute(
+                "INSERT INTO pilot_weekly_outreach(assignment_id, week_start, follow_up_day) VALUES (1, ?, 0)",
+                (previous.isoformat(),),
+            )
+        endpoint = "/acompanhamento/metas/2"
+        values = {"week": week.isoformat(), "target_0": 1, "target_2": 0, "target_3": 4}
+
+        self.assertEqual(mentor.post(endpoint, data={
+            "_csrf": csrf(mentor.get("/acompanhamento")), **values,
+        }).status_code, 403)
+        response = supervisor.post(endpoint, data={
+            "_csrf": csrf(supervisor.get("/")), **values,
+        }, follow_redirects=True)
+        self.assertIn("Metas atualizadas", response.get_data(as_text=True))
+        self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "2").status_code, 409)
+        self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "0").status_code, 200)
+        self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "0", previous).status_code, 409)
+
+        response = supervisor.post(endpoint, data={
+            "_csrf": csrf(supervisor.get("/")), **values, "target_0": 0,
+        }, follow_redirects=True)
+        self.assertIn("abaixo do total", response.get_data(as_text=True))
+        goals = mentor.get("/acompanhamento/metas").json["goals"]
+        self.assertEqual((goals[0]["completed"], goals[0]["target"]), (1, 1))
+        old_goals = mentor.get("/acompanhamento/metas", query_string={"week": previous.isoformat()}).json["goals"]
+        self.assertEqual((old_goals[0]["completed"], old_goals[0]["target"]), (1, 5))
+        with patch("ponto_apoio.pilot_weekly.current_week", return_value=week + timedelta(weeks=1)):
+            future = mentor.get("/acompanhamento/metas").json["goals"]
+            self.assertEqual((future[0]["completed"], future[0]["target"]), (0, 1))
+
+    def test_standard_followup_counts_for_team_but_not_goals(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "4").status_code, 200)
+        progress = mentor.get("/acompanhamento/metas").json["goals"]
+        self.assertEqual(sum(goal["completed"] for goal in progress), 0)
+        self.assertIn(b"data-team-followups>1</td>", supervisor.get("/acompanhamento").data)
 
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")

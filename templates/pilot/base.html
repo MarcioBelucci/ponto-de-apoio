@@ -5,11 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Piloto compartilhado{% endblock %} · Ponto de Apoio</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pilot-weekly.css') }}">
 </head>
 <body>
   <header class="site-header">
     <a class="brand" href="{{ url_for('portfolio') }}">Ponto de Apoio <span>Piloto</span></a>
     {% if g.account %}
+      <nav aria-label="Navegação do piloto">
+        <a href="{{ url_for('portfolio') }}">Carteira</a>
+        <a href="{{ url_for('pilot_weekly') }}">{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
+      </nav>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <button class="button small">Sair</button>

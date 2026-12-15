@@ -1,0 +1,52 @@
+.pilot-goal-grid,
+.pilot-filter-grid {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.pilot-goal {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: 1fr auto;
+  border: 1px solid #cbdedb;
+  border-radius: 0.75rem;
+  padding: 1rem;
+}
+
+.pilot-goal span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #075d55;
+}
+
+.pilot-goal progress {
+  width: 100%;
+  grid-column: 1 / -1;
+  accent-color: #087a70;
+}
+
+.pilot-actions,
+.pilot-edit-goals {
+  margin-top: 0.85rem;
+}
+
+.pilot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pilot-table-scroll {
+  overflow-x: auto;
+}
+
+.pilot-table-scroll tfoot {
+  background: #e0f2ef;
+  font-weight: 700;
+}
+
+.pilot-edit-goals summary {
+  cursor: pointer;
+  font-weight: 700;
+}

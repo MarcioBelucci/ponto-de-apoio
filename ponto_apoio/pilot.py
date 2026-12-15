@@ -13,6 +13,9 @@ from urllib.parse import urlparse
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
+from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA, assignment_history, register_pilot_weekly
+from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES
+from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS, OUTREACH_TYPES, RESPONSE_STATUSES
 
 
 SCHEMA = """
@@ -74,7 +77,7 @@ def create_pilot(config=None, email_auth=None):
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA foreign_keys=ON")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + WEEKLY_SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
@@ -198,6 +201,29 @@ def create_pilot(config=None, email_auth=None):
         ).fetchall() if supervisor else []
         return render_template("pilot/portfolio.html", students=students, mentors=mentors, supervisor=supervisor)
 
+    @app.post("/alunos")
+    def register_student():
+        if g.account["role"] != "supervisor":
+            abort(403)
+
+        name = " ".join(request.form.get("name", "").split())
+        mentor = request.form.get("mentor", type=int)
+        if not name or len(name) > 100:
+            flash("Informe um nome de aluno fictício com até 100 caracteres.", "error")
+            return redirect(url_for("portfolio"))
+
+        db = get_db()
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if not active_mentor(db, mentor):
+                flash("Selecione um mentor ativo para cadastrar o aluno.", "error")
+                return redirect(url_for("portfolio"))
+            student_id = db.execute("INSERT INTO demo_students(name) VALUES (?)", (name,)).lastrowid
+            db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
+
+        flash("Aluno cadastrado e atribuído ao mentor.", "success")
+        return redirect(url_for("student_details", student_id=student_id))
+
     @app.get("/alunos/<int:student_id>")
     def student_details(student_id):
         db = get_db()
@@ -216,7 +242,9 @@ def create_pilot(config=None, email_auth=None):
         ).fetchall() if supervisor else []
         return render_template(
             "pilot/student.html", student_id=student_id, assignments=assignments,
-            supervisor=supervisor, mentors=mentors,
+            supervisor=supervisor, mentors=mentors, weekly_history=assignment_history(db, assignments),
+            outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
+            follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
 
     @app.post("/alunos/<int:student_id>/transferir")
@@ -232,9 +260,7 @@ def create_pilot(config=None, email_auth=None):
             ).fetchone()
             if not assignment:
                 abort(404)
-            if not db.execute(
-                "SELECT 1 FROM accounts WHERE id=? AND role='mentor' AND enabled=1", (mentor,)
-            ).fetchone():
+            if not active_mentor(db, mentor):
                 abort(400)
             if mentor != assignment["mentor_id"]:
                 db.execute("UPDATE assignments SET ended_at=CURRENT_TIMESTAMP WHERE id=?", (assignment["id"],))
@@ -276,7 +302,14 @@ def create_pilot(config=None, email_auth=None):
         flash("Acesso do mentor desativado.", "success")
         return redirect(url_for("portfolio"))
 
+    register_pilot_weekly(app, get_db)
     return app
+
+
+def active_mentor(db, mentor_id):
+    return db.execute(
+        "SELECT 1 FROM accounts WHERE id=? AND role='mentor' AND enabled=1", (mentor_id,),
+    ).fetchone() is not None
 
 
 def seed_pilot(db, config):

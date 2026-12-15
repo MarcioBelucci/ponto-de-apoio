@@ -26,6 +26,7 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
             if (response.ok) {
                 savedValue = value;
                 status.textContent = result.message;
+                form.dispatchEvent(new CustomEvent('ponto:autosave', {bubbles: true}));
             } else {
                 restoreValue(result.message);
             }
