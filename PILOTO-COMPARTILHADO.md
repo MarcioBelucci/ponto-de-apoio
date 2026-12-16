@@ -18,6 +18,14 @@ O piloto usa Flask e uma base própria em `data/shared-pilot.sqlite3`. A primeir
 | `PILOT_MENTOR_ONE_EMAIL` | E-mail do primeiro mentor |
 | `PILOT_MENTOR_TWO_EMAIL` | E-mail do segundo mentor |
 
+No painel do Supabase, clique em Connect e copie a Project URL e a Publishable key. Substitua os dois valores de exemplo abaixo e execute o bloco inteiro na mesma janela:
+
+$env:PILOT_SUPABASE_URL = 'https://SEU-PROJETO.supabase.co'
+$env:PILOT_SUPABASE_KEY = 'sb_publishable_SUA_CHAVE'
+$env:PILOT_SECRET_KEY = & .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+
+.\.venv\Scripts\python.exe -m flask --app ponto_apoio.pilot:create_pilot run --port 5001
+
 ## Rodar e testar
 
 Para um teste local no Windows, execute no PowerShell:

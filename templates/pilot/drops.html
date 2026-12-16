@@ -2,17 +2,46 @@
 {% block title %}Drops{% endblock %}
 {% block content %}
   <div class="page-heading"><h1>Drops</h1></div>
+  {% if supervisor %}
+  <section class="panel" aria-labelledby="drop-filters-title">
+    <h2 id="drop-filters-title">Filtrar desistências</h2>
+    <form method="get" action="{{ url_for('pilot_drops') }}">
+      <div class="form-grid">
+        <label>Mentor
+          <select name="mentor">
+            <option value="">Todos os mentores</option>
+            {% for mentor in mentors %}
+              <option value="{{ mentor.id }}"{% if filters.get('mentor') == mentor.id %} selected{% endif %}>{{ mentor.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Data na semana
+          <input type="date" name="week" value="{{ filters.get('week', '') }}">
+        </label>
+        <label>Início do bloco
+          <input type="date" name="block_start" value="{{ filters.get('block_start', '') }}">
+        </label>
+        <label>Fim do bloco
+          <input type="date" name="block_end" value="{{ filters.get('block_end', '') }}">
+        </label>
+      </div>
+      <p>O bloco inclui todas as semanas que cruzam o intervalo escolhido.</p>
+      <button type="submit" class="button primary">Aplicar filtros</button>
+      <a class="button" href="{{ url_for('pilot_drops') }}">Limpar filtros</a>
+    </form>
+  </section>
+  {% else %}
   <section class="panel" aria-labelledby="record-drop-title">
     <h2 id="record-drop-title">Registrar desistência</h2>
     {% if assignments %}
       <form method="post" action="{{ url_for('pilot_drops') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <div class="form-grid">
-          <label>Aluno e mentor atual
+          <label>Aluno da minha carteira
             <select name="assignment_id" required>
               <option value="">Selecione um aluno</option>
               {% for assignment in assignments %}
-                <option value="{{ assignment.id }}">{{ assignment.student }} · {{ assignment.mentor }}</option>
+                <option value="{{ assignment.id }}">{{ assignment.student }}</option>
               {% endfor %}
             </select>
           </label>
@@ -35,9 +64,11 @@
       <p>Nenhum aluno com atribuição ativa.</p>
     {% endif %}
   </section>
+  {% endif %}
   <section class="panel" aria-labelledby="drop-history-title">
     <h2 id="drop-history-title">Histórico de desistências</h2>
     {% if drops %}
+      <p>{{ total }} desistência(s)</p>
       <div class="pilot-table-scroll">
         <table>
           <thead>
@@ -57,13 +88,13 @@
       </div>
       {% if pages > 1 %}
         <nav aria-label="Páginas de desistências">
-          {% if page > 1 %}<a class="button small" href="{{ url_for('pilot_drops', page=page-1) }}">Anterior</a>{% endif %}
+          {% if page > 1 %}<a class="button small" href="{{ url_for('pilot_drops', page=page-1, **filters) }}">Anterior</a>{% endif %}
           <span>Página {{ page }} de {{ pages }}</span>
-          {% if page < pages %}<a class="button small" href="{{ url_for('pilot_drops', page=page+1) }}">Próxima</a>{% endif %}
+          {% if page < pages %}<a class="button small" href="{{ url_for('pilot_drops', page=page+1, **filters) }}">Próxima</a>{% endif %}
         </nav>
       {% endif %}
     {% else %}
-      <p>Nenhuma desistência registrada.</p>
+      <p>{{ 'Nenhuma desistência corresponde aos filtros.' if filters else 'Nenhuma desistência registrada.' }}</p>
     {% endif %}
   </section>
 {% endblock %}

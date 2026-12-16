@@ -32,6 +32,7 @@
 {% if supervisor %}
 <section class="panel" aria-labelledby="team-report">
   <h2 id="team-report">Metas e follow-ups da equipe</h2>
+  <p><a href="{{ url_for('pilot_drops', week=week.isoformat(), mentor=selected_mentor) }}">Ver desistências da semana</a></p>
   <div class="pilot-table-scroll">
     <table>
       <thead>

@@ -231,13 +231,13 @@ def create_pilot(config=None, email_auth=None):
         supervisor = g.account["role"] == "supervisor"
         assignments = db.execute("""
             SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
-                   d.week_start AS drop_week, CASE WHEN ? THEN d.reason END AS drop_reason
+                   d.week_start AS drop_week, d.reason AS drop_reason
             FROM assignments a JOIN accounts m ON a.mentor_id=m.id
             JOIN demo_students s ON a.student_id=s.id
             LEFT JOIN pilot_drops d ON d.assignment_id=a.id
             WHERE a.student_id=? AND (? OR a.mentor_id=?)
             ORDER BY a.id DESC
-        """, (supervisor, student_id, supervisor, g.account["id"])).fetchall()
+        """, (student_id, supervisor, g.account["id"])).fetchall()
         if not assignments:
             abort(404)
         mentors = db.execute(
