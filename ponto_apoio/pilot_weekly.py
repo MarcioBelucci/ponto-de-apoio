@@ -59,19 +59,19 @@ def requested_week(current):
 
 
 def mentor_goals(db, mentor_id, week):
-    counts = dict(db.execute("""
-        SELECT w.follow_up_day, COUNT(*)
+    counts = {row["follow_up_day"]: row["completed"] for row in db.execute("""
+        SELECT w.follow_up_day, COUNT(*) AS completed
         FROM pilot_weekly_outreach w JOIN assignments a ON a.id=w.assignment_id
         WHERE w.week_start=? AND a.mentor_id=? AND w.follow_up_day IS NOT NULL
         GROUP BY w.follow_up_day
-    """, (week.isoformat(), mentor_id)).fetchall())
-    targets = dict(db.execute("""
+    """, (week.isoformat(), mentor_id))}
+    targets = {row["day"]: row["target"] for row in db.execute("""
         SELECT t.day, t.target FROM pilot_goal_targets t
         WHERE t.mentor_id=? AND t.effective_week=(
             SELECT MAX(h.effective_week) FROM pilot_goal_targets h
             WHERE h.mentor_id=t.mentor_id AND h.day=t.day AND h.effective_week<=?
         )
-    """, (mentor_id, week.isoformat())).fetchall())
+    """, (mentor_id, week.isoformat()))}
     goals = [
         dict(day=day, label=label, target=targets.get(day, default), completed=counts.get(day, 0))
         for day, (label, default) in GOALS.items()
@@ -87,7 +87,7 @@ def list_mentors(db, week, current):
             SELECT 1 FROM assignments a WHERE a.mentor_id=m.id
             AND a.started_at < ? AND (a.ended_at IS NULL OR a.ended_at > ?)
         ))
-        ORDER BY m.name COLLATE NOCASE, m.id
+        ORDER BY LOWER(m.name), m.id
     """, (week == current, end, start)).fetchall()
 
 
@@ -100,7 +100,7 @@ def list_assignments(db, mentor, week):
         FROM assignments a JOIN demo_students s ON s.id=a.student_id
         LEFT JOIN pilot_weekly_outreach w ON w.assignment_id=a.id AND w.week_start=?
         WHERE a.mentor_id=? AND a.started_at < ? AND (a.ended_at IS NULL OR a.ended_at > ?)
-        ORDER BY s.name COLLATE NOCASE, a.id DESC
+        ORDER BY LOWER(s.name), a.id DESC
     """, (week.isoformat(), mentor, end, start)).fetchall()
 
 
@@ -204,8 +204,7 @@ def register_pilot_weekly(app, get_db):
             return result("Seleção inválida para o acompanhamento.", 400)
 
         db = get_db()
-        with db:
-            db.execute("BEGIN IMMEDIATE")
+        with db.transaction():
             assignment = db.execute("""
                 SELECT a.student_id, w.follow_up_day FROM assignments a
                 JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
@@ -249,8 +248,7 @@ def register_pilot_weekly(app, get_db):
             flash("Use valores inteiros de 0 a 10.000.", "error")
             return redirect(destination)
         db = get_db()
-        with db:
-            db.execute("BEGIN IMMEDIATE")
+        with db.transaction():
             if not db.execute(
                 "SELECT 1 FROM accounts WHERE id=? AND role='mentor' AND enabled=1", (mentor_id,)
             ).fetchone():

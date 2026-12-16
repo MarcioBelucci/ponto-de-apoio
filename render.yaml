@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: ponto-de-apoio-piloto
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements-render.txt
+    startCommand: gunicorn --bind "0.0.0.0:$PORT" --workers 1 --threads 4 'ponto_apoio.pilot:create_pilot()'
+    healthCheckPath: /entrar
+    envVars:
+      - key: PILOT_DATABASE_URL
+        sync: false
+      - key: PILOT_SECRET_KEY
+        generateValue: true
+      - key: PILOT_SUPABASE_URL
+        sync: false
+      - key: PILOT_SUPABASE_KEY
+        sync: false
+      - key: PILOT_SUPERVISOR_EMAIL
+        sync: false
+      - key: PILOT_MENTOR_ONE_EMAIL
+        sync: false
+      - key: PILOT_MENTOR_TWO_EMAIL
+        sync: false

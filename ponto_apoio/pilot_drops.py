@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 from ponto_apoio.pagination import paginate
+from ponto_apoio.pilot_db import utc_timestamp
 from ponto_apoio.pilot_weekly import BRASILIA
 from ponto_apoio.routes.drops import DROP_REASONS
 from ponto_apoio.services.weekly_goals import monday
@@ -36,7 +37,7 @@ def register_pilot_drops(app, get_db):
         valid_period = True
         if supervisor:
             mentors = db.execute("""
-                SELECT id, name FROM accounts WHERE role='mentor' ORDER BY name COLLATE NOCASE, id
+                SELECT id, name FROM accounts WHERE role='mentor' ORDER BY LOWER(name), id
             """).fetchall()
             if request.args.get("mentor"):
                 mentor_id = request.args.get("mentor", type=int)
@@ -60,7 +61,7 @@ def register_pilot_drops(app, get_db):
                 SELECT a.id, s.name AS student
                 FROM assignments a JOIN demo_students s ON s.id=a.student_id
                 WHERE a.mentor_id=? AND a.ended_at IS NULL
-                ORDER BY s.name COLLATE NOCASE, a.id
+                ORDER BY LOWER(s.name), a.id
             """, (mentor_id,)).fetchall()
 
         drops = db.execute("""
@@ -69,11 +70,11 @@ def register_pilot_drops(app, get_db):
             JOIN assignments a ON a.id=d.assignment_id
             JOIN demo_students s ON s.id=a.student_id
             JOIN accounts m ON m.id=a.mentor_id
-            WHERE (:mentor IS NULL OR a.mentor_id=:mentor)
-              AND (:start IS NULL OR d.week_start>=:start)
-              AND (:end IS NULL OR d.week_start<=:end)
+            WHERE a.mentor_id=COALESCE(?, a.mentor_id)
+              AND d.week_start>=COALESCE(?, d.week_start)
+              AND d.week_start<=COALESCE(?, d.week_start)
             ORDER BY d.week_start DESC, a.ended_at DESC, d.assignment_id DESC
-        """, {"mentor": mentor_id, "start": start, "end": end}).fetchall() if valid_period else []
+        """, (mentor_id, start, end)).fetchall() if valid_period else []
         rows, total, page, pages = paginate(drops, request.args.get("page", type=int))
         return render_template(
             "pilot/drops.html", supervisor=supervisor, assignments=assignments, reasons=DROP_REASONS,
@@ -104,7 +105,7 @@ def report_period(filters):
 
 def record_drop(db, today, mentor_id):
     destination = url_for("pilot_drops")
-    assignment_id = request.form.get("assignment_id", "")
+    assignment_id = request.form.get("assignment_id", type=int)
     reason = request.form.get("reason", "")
     try:
         selected_date = date.fromisoformat(request.form.get("week", ""))
@@ -115,8 +116,7 @@ def record_drop(db, today, mentor_id):
         return redirect(destination)
 
     week = monday(selected_date)
-    with db:
-        db.execute("BEGIN IMMEDIATE")
+    with db.transaction():
         assignment = db.execute(
             """
             SELECT a.started_at FROM assignments a
@@ -133,7 +133,7 @@ def record_drop(db, today, mentor_id):
             flash("A semana da desistência não pode ser anterior à semana da atribuição.", "error")
             return redirect(destination)
 
-        db.execute("UPDATE assignments SET ended_at=CURRENT_TIMESTAMP WHERE id=?", (assignment_id,))
+        db.execute("UPDATE assignments SET ended_at=? WHERE id=?", (utc_timestamp(), assignment_id))
         db.execute(
             "INSERT INTO pilot_drops(assignment_id, week_start, reason) VALUES (?, ?, ?)",
             (assignment_id, week.isoformat(), reason),

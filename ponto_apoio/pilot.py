@@ -6,13 +6,13 @@ import os
 from pathlib import Path
 import re
 import secrets
-import sqlite3
 import time
 from urllib.parse import urlparse
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
+from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA, assignment_history, register_pilot_weekly
 from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES
@@ -51,7 +51,9 @@ def create_pilot(config=None, email_auth=None):
     app = Flask(__name__, template_folder="../templates", static_folder="../static")
     app.config.from_mapping(
         SECRET_KEY=os.getenv("PILOT_SECRET_KEY"),
-        PILOT_DATABASE=Path(__file__).resolve().parent.parent / "data" / "shared-pilot.sqlite3",
+        PILOT_DATABASE_URL=os.getenv("PILOT_DATABASE_URL", "").strip(),
+        PILOT_DATABASE=os.getenv("PILOT_DATABASE")
+        or Path(__file__).resolve().parent.parent / "data" / "shared-pilot.sqlite3",
         PILOT_SUPERVISOR=os.getenv("PILOT_SUPERVISOR_EMAIL", ""),
         PILOT_MENTOR_ONE=os.getenv("PILOT_MENTOR_ONE_EMAIL", ""),
         PILOT_MENTOR_TWO=os.getenv("PILOT_MENTOR_TWO_EMAIL", ""),
@@ -74,21 +76,16 @@ def create_pilot(config=None, email_auth=None):
             raise ValueError("Defina PILOT_SUPABASE_URL (HTTPS) e PILOT_SUPABASE_KEY (chave publicável).")
         email_auth = SupabaseEmailAuth(project_url, public_key)
 
-    database = Path(app.config["PILOT_DATABASE"])
-    database.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(database)) as db:
-        db.execute("PRAGMA foreign_keys=ON")
-        db.executescript(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA)
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
-                seed_pilot(db, app.config)
+    if os.getenv("RENDER") == "true" and not app.testing and not app.config["PILOT_DATABASE_URL"]:
+        raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
+    with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
+        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA)
+        if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+            seed_pilot(db, app.config)
 
     def get_db():
         if "pilot_db" not in g:
-            g.pilot_db = sqlite3.connect(database)
-            g.pilot_db.row_factory = sqlite3.Row
-            g.pilot_db.execute("PRAGMA foreign_keys=ON")
+            g.pilot_db = PilotDatabase.connect(app.config)
         return g.pilot_db
 
     @app.teardown_appcontext
@@ -165,7 +162,7 @@ def create_pilot(config=None, email_auth=None):
                 flash("Não foi possível validar o código agora. Tente novamente.", "error")
                 return redirect(url_for("verify"))
             if auth_id:
-                with db:
+                with db.transaction():
                     matched = db.execute(
                         """UPDATE accounts SET auth_id=? WHERE id=? AND enabled=1
                            AND (auth_id IS NULL OR auth_id=?)
@@ -191,7 +188,7 @@ def create_pilot(config=None, email_auth=None):
         db = get_db()
         supervisor = g.account["role"] == "supervisor"
         students = db.execute("""
-            SELECT demo_students.id, demo_students.name, MAX(assignments.ended_at IS NULL) AS active
+            SELECT demo_students.id, demo_students.name, MAX(CASE WHEN assignments.ended_at IS NULL THEN 1 ELSE 0 END) AS active
             FROM demo_students JOIN assignments ON demo_students.id=assignments.student_id
             WHERE ? OR assignments.mentor_id=?
             GROUP BY demo_students.id, demo_students.name
@@ -214,12 +211,11 @@ def create_pilot(config=None, email_auth=None):
             return redirect(url_for("portfolio"))
 
         db = get_db()
-        with db:
-            db.execute("BEGIN IMMEDIATE")
+        with db.transaction():
             if not active_mentor(db, mentor):
                 flash("Selecione um mentor ativo para cadastrar o aluno.", "error")
                 return redirect(url_for("portfolio"))
-            student_id = db.execute("INSERT INTO demo_students(name) VALUES (?)", (name,)).lastrowid
+            student_id = db.execute("INSERT INTO demo_students(name) VALUES (?) RETURNING id", (name,)).fetchone()["id"]
             db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
 
         flash("Aluno cadastrado e atribuído ao mentor.", "success")
@@ -256,8 +252,7 @@ def create_pilot(config=None, email_auth=None):
             abort(403)
         mentor = request.form.get("mentor", type=int)
         db = get_db()
-        with db:
-            db.execute("BEGIN IMMEDIATE")
+        with db.transaction():
             assignment = db.execute(
                 "SELECT id, mentor_id FROM assignments WHERE student_id=? AND ended_at IS NULL", (student_id,)
             ).fetchone()
@@ -266,7 +261,7 @@ def create_pilot(config=None, email_auth=None):
             if not active_mentor(db, mentor):
                 abort(400)
             if mentor != assignment["mentor_id"]:
-                db.execute("UPDATE assignments SET ended_at=CURRENT_TIMESTAMP WHERE id=?", (assignment["id"],))
+                db.execute("UPDATE assignments SET ended_at=? WHERE id=?", (utc_timestamp(), assignment["id"]))
                 db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
                 flash("Aluno transferido.", "success")
         return redirect(url_for("student_details", student_id=student_id))
@@ -280,7 +275,7 @@ def create_pilot(config=None, email_auth=None):
         if not name or len(name) > 100 or len(email) > 254 or not EMAIL.fullmatch(email):
             abort(400)
         db = get_db()
-        with db:
+        with db.transaction():
             created = db.execute(
                 "INSERT INTO accounts(email, name, role) VALUES (?, ?, 'mentor') ON CONFLICT(email) DO NOTHING",
                 (email, name),
@@ -296,7 +291,7 @@ def create_pilot(config=None, email_auth=None):
         if g.account["role"] != "supervisor":
             abort(403)
         db = get_db()
-        with db:
+        with db.transaction():
             changed = db.execute(
                 "UPDATE accounts SET enabled=0 WHERE id=? AND role='mentor' AND enabled=1", (mentor_id,)
             ).rowcount
@@ -334,7 +329,7 @@ def seed_pilot(db, config):
         ("Ana Exemplo", emails[1], "Follow-up fictício registrado pelo Mentor 1."),
         ("Bruno Exemplo", emails[2], "Outreach fictício registrado pelo Mentor 2."),
     ):
-        student = db.execute("INSERT INTO demo_students(name) VALUES (?)", (name,)).lastrowid
+        student = db.execute("INSERT INTO demo_students(name) VALUES (?) RETURNING id", (name,)).fetchone()["id"]
         db.execute(
             """INSERT INTO assignments(student_id, mentor_id, demo_activity)
                SELECT ?, id, ? FROM accounts WHERE email=?""",

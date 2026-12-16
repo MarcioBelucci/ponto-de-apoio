@@ -37,6 +37,7 @@ class SharedPilotTests(unittest.TestCase):
         self.auth = TestEmailAuth()
         self.app = create_pilot({
             "TESTING": True,
+            "PILOT_DATABASE_URL": "",
             "SECRET_KEY": "test-" * 10,
             "PILOT_DATABASE": Path(directory) / "pilot.db",
             "PILOT_SUPERVISOR": self.emails[0],
