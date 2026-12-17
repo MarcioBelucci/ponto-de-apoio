@@ -12,11 +12,12 @@ from urllib.parse import urlparse
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
+from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
 from ponto_apoio.pilot_weekly import (
-    FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, register_pilot_weekly,
+    FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, current_week, register_pilot_weekly,
 )
 from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS
 
@@ -86,7 +87,7 @@ def create_pilot(config=None, email_auth=None):
     if os.getenv("RENDER") == "true" and not app.testing and not app.config["PILOT_DATABASE_URL"]:
         raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
     with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
-        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA)
+        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA)
         columns = {column[0] for column in db.execute("SELECT * FROM demo_students LIMIT 0").description}
         for column, definition in STUDENT_IDENTIFICATION_COLUMNS.items():
             if column not in columns:
@@ -345,6 +346,7 @@ def create_pilot(config=None, email_auth=None):
 
     register_pilot_weekly(app, get_db)
     register_pilot_drops(app, get_db)
+    register_pilot_board(app, get_db, current_week)
     return app
 
 

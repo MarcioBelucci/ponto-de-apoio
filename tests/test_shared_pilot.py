@@ -395,6 +395,79 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn("Informe o início e o fim", report(block_start=current.isoformat()))
         self.assertNotIn(b"Bruno Exemplo", first.get("/drops?mentor=3").data)
 
+    def test_weekly_board_shares_pinned_notices_and_persistent_kbs(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        week = current_week()
+        previous = week - timedelta(weeks=1)
+        payload = {"_csrf": csrf(supervisor.get("/acompanhamento")), "week": week.isoformat()}
+        denied = {"_csrf": csrf(mentor.get("/acompanhamento")), "week": week.isoformat()}
+        self.assertEqual(mentor.post("/avisos", data=denied).status_code, 403)
+        self.assertEqual(mentor.post("/kbs", data=denied).status_code, 403)
+
+        for title, notice_week, pin in (
+            ("Aviso anterior", previous, "1"),
+            ("Revisar documentação", week, "1"),
+            ("Link da reunião", week, "1"),
+            ("Atualização de quinta", week, ""),
+        ):
+            response = supervisor.post("/avisos", data={
+                **payload, "week": notice_week.isoformat(), "title": title,
+                "message": "Texto fictício", "url": "https://example.org/reuniao", "highlighted": pin,
+            })
+            self.assertEqual(response.status_code, 302)
+        self.assertEqual(supervisor.post("/kbs", data={
+            **payload, "title": "Guia de suporte", "url": "https://example.org/kb",
+        }).status_code, 302)
+
+        page = mentor.get("/acompanhamento").get_data(as_text=True)
+        self.assertEqual(page.count('class="pilot-notice-highlight"'), 1)
+        self.assertLess(page.index("Link da reunião"), page.index("Atualização de quinta"))
+        self.assertNotIn("Aviso anterior", page)
+        self.assertNotIn("Novo aviso", page)
+        self.assertNotIn("Editar link", page)
+        self.assertIn('href="https://example.org/kb"', page)
+        self.assertLess(page.index("Metas da semana"), page.index("Quadro de avisos"))
+        self.assertLess(page.index("Quadro de avisos"), page.index("Acompanhamento por aluno"))
+
+        earlier = mentor.get("/acompanhamento", query_string={"week": previous.isoformat()}).get_data(as_text=True)
+        self.assertIn("Aviso anterior", earlier)
+        self.assertEqual(earlier.count('class="pilot-notice-highlight"'), 1)
+        self.assertIn("Guia de suporte", earlier)
+        self.assertNotIn("Link da reunião", earlier)
+        self.assertEqual(supervisor.post("/avisos/1", data={**payload, "action": "archive"}).status_code, 404)
+        self.assertEqual(supervisor.post("/avisos/3", data={**payload, "action": "archive"}).status_code, 302)
+        self.assertNotIn("Link da reunião", mentor.get("/acompanhamento").get_data(as_text=True))
+        self.assertEqual(supervisor.post("/kbs/1", data={**payload, "action": "archive"}).status_code, 302)
+        self.assertNotIn("Guia de suporte", mentor.get("/acompanhamento").get_data(as_text=True))
+
+    def test_board_rejects_invalid_links_and_saves_edits(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        payload = {"_csrf": csrf(supervisor.get("/")), "week": current_week().isoformat()}
+        bad_url = "javascript:exemplo()"
+        for endpoint, data in (
+            ("/avisos", {"title": "Aviso inválido", "message": "Texto", "url": bad_url}),
+            ("/kbs", {"title": "KB inválida", "url": bad_url}),
+        ):
+            result = supervisor.post(endpoint, data={**payload, **data}, follow_redirects=True)
+            self.assertIn(b"flash error", result.data)
+            self.assertNotIn(b'href="javascript:', result.data)
+
+        supervisor.post("/avisos", data={**payload, "title": "Título antigo", "message": "Texto antigo"})
+        supervisor.post("/kbs", data={**payload, "title": "Guia antigo", "url": "https://example.org/antigo"})
+        self.assertEqual(supervisor.post("/avisos/1", data={
+            **payload, "title": "Título novo", "message": "Texto atualizado", "highlighted": "1",
+        }).status_code, 302)
+        self.assertEqual(supervisor.post("/kbs/1", data={
+            **payload, "title": "Guia novo", "url": "https://example.org/novo",
+        }).status_code, 302)
+        page = mentor.get("/acompanhamento").get_data(as_text=True)
+        self.assertIn("Título novo", page)
+        self.assertIn("Texto atualizado", page)
+        self.assertIn("Guia novo", page)
+        self.assertIn('href="https://example.org/novo"', page)
+        self.assertNotIn("Título antigo", page)
+        self.assertNotIn("Guia antigo", page)
+
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")
         payload = {"user": {"email": self.emails[1], "id": "remote-user"}}

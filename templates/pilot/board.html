@@ -1,0 +1,92 @@
+{% macro board_context() %}
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="week" value="{{ week.isoformat() }}">
+  {% if selected_mentor %}<input type="hidden" name="mentor" value="{{ selected_mentor }}">{% endif %}
+{% endmacro %}
+{% macro notice_editor(notice=None) %}
+  <form method="post" action="{{ url_for('pilot_save_notice', notice_id=notice.id if notice else None) }}">
+    {{ board_context() }}
+    <label>Título<input name="title" maxlength="120" value="{{ notice.title if notice else '' }}" required></label>
+    <label>Mensagem<textarea name="message" rows="3" maxlength="2000" required>{{ notice.message if notice else '' }}</textarea></label>
+    <label>Link opcional<input type="url" name="url" maxlength="2048" value="{{ notice.url if notice else '' }}"></label>
+    <label class="pilot-board-check">
+      <input type="checkbox" name="highlighted" value="1"{% if notice and notice.highlighted %} checked{% endif %}>
+      Destacar no topo da semana
+    </label>
+    <button type="submit" class="button primary">{{ 'Salvar aviso' if notice else 'Publicar aviso' }}</button>
+  </form>
+{% endmacro %}
+{% macro kb_editor(link=None) %}
+  <form method="post" action="{{ url_for('pilot_save_kb', link_id=link.id if link else None) }}">
+    {{ board_context() }}
+    <label>Título da KB<input name="title" maxlength="120" value="{{ link.title if link else '' }}" required></label>
+    <label>Endereço da KB<input type="url" name="url" maxlength="2048" value="{{ link.url if link else '' }}" required></label>
+    <button type="submit" class="button primary">{{ 'Salvar link' if link else 'Adicionar link' }}</button>
+  </form>
+{% endmacro %}
+{% macro archive_item(endpoint, label) %}
+  <form method="post" action="{{ endpoint }}" class="pilot-board-archive">
+    {{ board_context() }}
+    <button type="submit" class="button small" name="action" value="archive">{{ label }}</button>
+  </form>
+{% endmacro %}
+<div id="pilot-board" class="pilot-board">
+  <section class="panel" aria-labelledby="pilot-board-title">
+    <h2 id="pilot-board-title">Quadro de avisos</h2>
+    {% if notices %}
+      <ul class="pilot-board-list">
+        {% for notice in notices %}
+          <li{% if notice.highlighted %} class="pilot-notice-highlight"{% endif %}>
+            {% if notice.highlighted %}<small class="pilot-notice-tag">Em destaque</small>{% endif %}
+            <h3>{{ notice.title }}</h3>
+            <p class="pilot-notice-message">{{ notice.message }}</p>
+            {% if notice.url %}<a href="{{ notice.url }}" target="_blank" rel="noopener noreferrer" aria-label="Abrir link do aviso {{ notice.title }}">Abrir link</a>{% endif %}
+            {% if supervisor %}
+              <details class="pilot-board-editor">
+                <summary aria-label="Editar aviso {{ notice.title }}">Editar aviso</summary>
+                {{ notice_editor(notice) }}
+                {{ archive_item(url_for('pilot_save_notice', notice_id=notice.id), 'Arquivar aviso') }}
+              </details>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Nenhum aviso para esta semana.</p>
+    {% endif %}
+    {% if supervisor %}
+      <details class="pilot-board-editor">
+        <summary>Novo aviso</summary>
+        {{ notice_editor() }}
+      </details>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="pilot-kbs-title">
+    <h2 id="pilot-kbs-title">Links rápidos de suporte</h2>
+    {% if kb_links %}
+      <ul class="pilot-board-list">
+        {% for link in kb_links %}
+          <li>
+            <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.title }}</a>
+            {% if supervisor %}
+              <details class="pilot-board-editor">
+                <summary aria-label="Editar KB {{ link.title }}">Editar link</summary>
+                {{ kb_editor(link) }}
+                {{ archive_item(url_for('pilot_save_kb', link_id=link.id), 'Arquivar link') }}
+              </details>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Nenhum link de KB cadastrado.</p>
+    {% endif %}
+    {% if supervisor %}
+      <details class="pilot-board-editor">
+        <summary>Novo link de KB</summary>
+        {{ kb_editor() }}
+      </details>
+    {% endif %}
+  </section>
+</div>

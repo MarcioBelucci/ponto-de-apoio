@@ -95,7 +95,11 @@
     </details>
   {% endif %}
 </section>
+{% endif %}
 
+{% include 'pilot/board.html' %}
+
+{% if show_students %}
 <section class="panel" aria-labelledby="pilot-weekly-list">
   <h2 id="pilot-weekly-list">Acompanhamento por aluno</h2>
   <form method="get" action="{{ url_for('pilot_weekly') }}">

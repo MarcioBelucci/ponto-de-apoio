@@ -122,3 +122,72 @@ span.pilot-choice {
 .pilot-choice:has(option[data-tone="green"]:checked) {
   background-color: #ddf2df;
 }
+
+.pilot-board {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  align-items: start;
+  scroll-margin-top: 1rem;
+}
+
+.pilot-board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pilot-board-list > li {
+  border-bottom: 1px solid #dce6e2;
+  padding: 0.8rem 0;
+  overflow-wrap: anywhere;
+}
+
+.pilot-board-list h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pilot-board-list .pilot-notice-highlight {
+  padding: 0.8rem;
+  border: 1px solid #b4d8cc;
+  border-radius: 0.65rem;
+  background: #edf8f2;
+}
+
+.pilot-notice-tag {
+  display: inline-block;
+  margin-bottom: 0.25rem;
+  color: #175544;
+  font-weight: 700;
+}
+
+.pilot-notice-message {
+  white-space: pre-wrap;
+  margin: 0.4rem 0;
+}
+
+.pilot-board-editor {
+  margin-top: 0.8rem;
+}
+
+.pilot-board-editor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pilot-board-editor form {
+  margin-top: 0.6rem;
+}
+
+.pilot-board-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pilot-board-check input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--green);
+}

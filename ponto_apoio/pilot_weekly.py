@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from ponto_apoio.pagination import paginate
+from ponto_apoio.pilot_board import list_kb_links, list_notices
 from ponto_apoio.routes.weekly_outreach import WEEKLY_FILTERS, matches_filters, selected_filters
 from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_goals import monday
@@ -191,6 +192,7 @@ def register_pilot_weekly(app, get_db):
             filters=filters, mentors=view_mentors, goals=goals, report=report, totals=totals,
             team_followups=sum(row["followups"] for row in report),
             students=students, total=total, page=page, pages=pages,
+            notices=list_notices(db, week), kb_links=list_kb_links(db),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
