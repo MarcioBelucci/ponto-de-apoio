@@ -1,10 +1,32 @@
 {% extends 'pilot/base.html' %}
+{% from 'pilot/student_badges.html' import student_badges %}
 {% block title %}{{ assignments[0].student }}{% endblock %}
 {% block content %}
   <div class="page-heading">
-    <h1>{{ assignments[0].student }}</h1>
+    <div>
+      <h1>{{ assignments[0].student }}</h1>
+      {% if supervisor or not assignments[0].ended_at %}{{ student_badges(assignments[0]) }}{% endif %}
+    </div>
     <a class="button" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
   </div>
+  {% if supervisor or not assignments[0].ended_at %}
+    <section class="panel" aria-labelledby="identification-title">
+      <h2 id="identification-title">Identificação do aluno</h2>
+      <form method="post" action="{{ url_for('update_student_identification', student_id=student_id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        {% if supervisor %}
+          <label>País<input name="country" maxlength="80" value="{{ assignments[0].country }}"></label>
+        {% else %}
+          <input type="hidden" name="assignment_id" value="{{ assignments[0].id }}">
+          <div class="pilot-identification-checks">
+            <label><input type="checkbox" name="is_pc" value="1"{% if assignments[0].is_pc %} checked{% endif %}> PC</label>
+            <label><input type="checkbox" name="is_cd" value="1"{% if assignments[0].is_cd %} checked{% endif %}> C&amp;D</label>
+          </div>
+        {% endif %}
+        <button class="button primary" type="submit">Salvar identificação</button>
+      </form>
+    </section>
+  {% endif %}
   <section class="panel" aria-labelledby="history-title">
     <h2 id="history-title">Histórico de atendimento</h2>
     <ul>

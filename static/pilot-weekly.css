@@ -50,3 +50,75 @@
   cursor: pointer;
   font-weight: 700;
 }
+
+.pilot-student-badges,
+.pilot-identification-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.pilot-student-badges {
+  margin-top: 0.35rem;
+}
+
+.pilot-student-badge {
+  border: 1px solid #a6b5b8;
+  border-radius: 0.45rem;
+  padding: 0.1rem 0.45rem;
+  color: #263b45;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.pilot-identification-checks {
+  gap: 0.85rem;
+}
+
+.pilot-identification-checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pilot-identification-checks input {
+  display: inline;
+  width: auto;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.pilot-choice {
+  color: #172a34;
+}
+
+span.pilot-choice {
+  display: inline-block;
+  border-radius: 0.45rem;
+  padding: 0.3rem 0.55rem;
+}
+
+.pilot-choice[data-tone="yellow"],
+.pilot-choice:has(option[data-tone="yellow"]:checked) {
+  background-color: #fff1bd;
+}
+
+.pilot-choice[data-tone="blue"],
+.pilot-choice:has(option[data-tone="blue"]:checked) {
+  background-color: #dceeff;
+}
+
+.pilot-choice[data-tone="red"],
+.pilot-choice:has(option[data-tone="red"]:checked) {
+  background-color: #f9d9d9;
+}
+
+.pilot-choice[data-tone="lilac"],
+.pilot-choice:has(option[data-tone="lilac"]:checked) {
+  background-color: #ece0fa;
+}
+
+.pilot-choice[data-tone="green"],
+.pilot-choice:has(option[data-tone="green"]:checked) {
+  background-color: #ddf2df;
+}

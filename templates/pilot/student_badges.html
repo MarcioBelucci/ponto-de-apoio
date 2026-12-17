@@ -1,0 +1,9 @@
+{% macro student_badges(student) %}
+  {% if student.is_pc or student.is_cd or student.country %}
+    <div class="pilot-student-badges">
+      {% if student.is_pc %}<span class="pilot-student-badge">PC</span>{% endif %}
+      {% if student.is_cd %}<span class="pilot-student-badge">C&amp;D</span>{% endif %}
+      {% if student.country %}<span class="pilot-student-badge">{{ student.country }}</span>{% endif %}
+    </div>
+  {% endif %}
+{% endmacro %}

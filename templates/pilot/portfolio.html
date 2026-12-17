@@ -1,4 +1,5 @@
 {% extends 'pilot/base.html' %}
+{% from 'pilot/student_badges.html' import student_badges %}
 {% block title %}Carteira de alunos{% endblock %}
 {% block content %}
   <div class="page-heading">
@@ -12,6 +13,7 @@
           <li>
             <a href="{{ url_for('student_details', student_id=student.id) }}">{{ student.name }}</a>
             {% if not student.active %}<small> · Histórico em leitura</small>{% endif %}
+            {% if supervisor or student.active %}{{ student_badges(student) }}{% endif %}
           </li>
         {% endfor %}
       </ul>
@@ -28,6 +30,7 @@
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <div class="form-grid">
             <label>Nome do aluno<input name="name" maxlength="100" required></label>
+            <label>País<input name="country" maxlength="80"></label>
             <label>Mentor responsável
               <select name="mentor" required>
                 <option value="">Selecione um mentor</option>

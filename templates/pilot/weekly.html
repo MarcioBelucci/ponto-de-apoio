@@ -1,4 +1,5 @@
 {% extends 'pilot/base.html' %}
+{% from 'pilot/student_badges.html' import student_badges %}
 {% block title %}{{ 'Resumo semanal' if supervisor else 'Acompanhamento semanal' }}{% endblock %}
 {% block content %}
 {% macro week_url(date, page_number=None) -%}
@@ -144,28 +145,34 @@
             <td role="cell">
               <span class="recipient-label" aria-hidden="true">Aluno</span>
               <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.full_name }}</a>
+              {% if supervisor or not student.ended_at %}{{ student_badges(student) }}{% endif %}
               {% if student.ended_at %}<br><small>Histórico em leitura</small>{% endif %}
             </td>
-            {% for field, label, options, empty in (
-              ('outreach_type', 'Outreach principal', outreach_types, 'Sem registro'),
-              ('response_status', 'Status da conversa', response_statuses, 'Sem status'),
-              ('follow_up_day', 'Follow-up', follow_up_types, 'Sem follow-up')
+            {% for field, label, options in (
+              ('outreach_type', 'Outreach principal', outreach_types),
+              ('response_status', 'Status da conversa', response_statuses),
+              ('follow_up_day', 'Follow-up', follow_up_types)
             ) %}
+              {% set tones = field_tones[field] %}
               <td role="cell">
                 <span class="recipient-label" aria-hidden="true">{{ label }}</span>
                 {% if editable %}
                   <form method="post" data-autosave action="{{ url_for('pilot_update_weekly', assignment_id=student.id) }}">
                     {{ save_field(field) }}
-                    <select name="value" aria-label="{{ label }} de {{ student.full_name }}">
-                      <option value=""{% if student[field] is none %} selected{% endif %}>{{ empty }}</option>
+                    <select name="value" class="pilot-choice" aria-label="{{ label }} de {{ student.full_name }}">
+                      <option value=""{% if student[field] is none %} selected{% endif %}>Select</option>
                       {% for value, text in options.items() %}
-                        <option value="{{ value }}"{% if student[field] == value %} selected{% endif %}>{{ text }}</option>
+                        <option value="{{ value }}" data-tone="{{ tones[value] }}"{% if student[field] == value %} selected{% endif %}>{{ text }}</option>
                       {% endfor %}
                     </select>
                     <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
                   </form>
                 {% else %}
-                  {{ options.get(student[field], empty) }}
+                  {% if student[field] is not none %}
+                    <span class="pilot-choice" data-tone="{{ tones[student[field]] }}">{{ options[student[field]] }}</span>
+                  {% else %}
+                    Select
+                  {% endif %}
                 {% endif %}
               </td>
             {% endfor %}

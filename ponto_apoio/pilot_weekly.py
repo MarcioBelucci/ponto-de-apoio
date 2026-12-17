@@ -7,8 +7,8 @@ from flask import abort, flash, g, jsonify, redirect, render_template, request, 
 from ponto_apoio.pagination import paginate
 from ponto_apoio.routes.weekly_outreach import WEEKLY_FILTERS, matches_filters, selected_filters
 from ponto_apoio.services.students import normalize_search
-from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES, monday
-from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS, OUTREACH_TYPES, RESPONSE_STATUSES
+from ponto_apoio.services.weekly_goals import monday
+from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS
 
 
 SCHEMA = """
@@ -34,12 +34,38 @@ CREATE TABLE IF NOT EXISTS pilot_goal_targets (
 """
 
 GOALS = {0: ("Personalizados", 5), 2: ("Convites", 3), 3: ("Parabéns", 5)}
+OUTREACH_TYPES = {
+    "weekly": "Outreach Semanal",
+    "ra": "RA",
+    "personalized": "Pillar 1 - Outreach Personalizado",
+}
+RESPONSE_STATUSES = {
+    "unanswered": "Não Respondeu",
+    "thanks": "Obrigado",
+    "moderate": "Significativa Moderada",
+    "impactful": "Significativa de Impacto",
+}
+FOLLOW_UP_TYPES = {
+    4: "Padrão",
+    0: "Pillar 1 - Personalizado",
+    2: "Pillar 2 - Convite à chamada de vídeo",
+    3: "Pillar 3 - Mensagem de parabéns",
+}
+FIELD_TONES = {
+    "outreach_type": {"weekly": "red", "ra": "green", "personalized": "yellow"},
+    "response_status": {"unanswered": "blue", "thanks": "red", "moderate": "lilac", "impactful": "yellow"},
+    "follow_up_day": {0: "yellow", 2: "blue", 3: "red", 4: "lilac"},
+}
 EDITABLE_OPTIONS = {
     "outreach_type": OUTREACH_TYPES,
     "response_status": RESPONSE_STATUSES,
     "follow_up_day": {str(day): label for day, label in FOLLOW_UP_TYPES.items()},
 }
-# The pilot uses the Brasília week; assignment timestamps are stored in UTC by SQLite.
+FILTER_OPTIONS = {
+    name: (label, field, {**options, **EDITABLE_OPTIONS.get(field, {})})
+    for name, (label, field, options) in WEEKLY_FILTERS.items()
+}
+# Assignment timestamps are stored in UTC; the pilot uses the Brasília week.
 BRASILIA = timezone(timedelta(hours=-3))
 
 
@@ -94,7 +120,7 @@ def list_mentors(db, week, current):
 def list_assignments(db, mentor, week):
     start, end = week_bounds(week)
     return db.execute("""
-        SELECT a.id, a.student_id, a.ended_at, s.name AS full_name,
+        SELECT a.id, a.student_id, a.ended_at, s.name AS full_name, s.country, s.is_pc, s.is_cd,
                w.outreach_type, w.response_status, w.follow_up_day,
                w.doc_initial, w.doc_significant, w.doc_final
         FROM assignments a JOIN demo_students s ON s.id=a.student_id
@@ -161,7 +187,7 @@ def register_pilot_weekly(app, get_db):
             previous_week=week - timedelta(weeks=1) if week.toordinal() > 7 else None,
             next_week=week + timedelta(weeks=1) if week < current else None,
             supervisor=supervisor, selected_mentor=selected_mentor if supervisor else None,
-            show_students=selected_mentor is not None, search=search, filter_options=WEEKLY_FILTERS,
+            show_students=selected_mentor is not None, search=search, filter_options=FILTER_OPTIONS, field_tones=FIELD_TONES,
             filters=filters, mentors=view_mentors, goals=goals, report=report, totals=totals,
             team_followups=sum(row["followups"] for row in report),
             students=students, total=total, page=page, pages=pages,

@@ -139,12 +139,12 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"Clara Exemplo", new_mentor.get("/acompanhamento").data)
         old_history = old_mentor.get(created.location).get_data(as_text=True)
         self.assertIn("Somente leitura", old_history)
-        self.assertIn("2 Pillar - Convite à chamada de vídeo", old_history)
+        self.assertIn("Pillar 2 - Convite à chamada de vídeo", old_history)
         self.assertIn("DOC Final feita", old_history)
         new_history = new_mentor.get(created.location).get_data(as_text=True)
         self.assertIn("Atribuição atual", new_history)
         self.assertNotIn("DOC Final feita", new_history)
-        self.assertNotIn("2 Pillar - Convite", new_history)
+        self.assertNotIn("Pillar 2 - Convite", new_history)
         supervisor_history = supervisor.get(created.location).get_data(as_text=True)
         self.assertIn("DOC Final feita", supervisor_history)
         self.assertIn("Atribuição atual", supervisor_history)
@@ -168,6 +168,60 @@ class SharedPilotTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM demo_students").fetchone()[0], 2)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0], 2)
 
+    def test_student_badges_follow_active_assignment_and_weekly_colors(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        result = supervisor.post("/alunos", data={
+            "_csrf": csrf(supervisor.get("/")), "name": "Clara Exemplo", "mentor": 2,
+            "country": "  Brasil  ", "is_pc": "1", "is_cd": "1",
+        })
+        self.assertEqual(result.location, "/alunos/3")
+        student_page = "/alunos/3"
+        endpoint = student_page + "/identificacao"
+        badges = 'class="pilot-student-badge"'
+        original = first.get("/").get_data(as_text=True)
+        self.assertIn(f'{badges}>Brasil</span>', original)
+        self.assertNotIn(f'{badges}>PC</span>', original)
+        self.assertNotIn(f'{badges}>C&amp;D</span>', original)
+        self.assertEqual(second.post(endpoint, data={
+            "_csrf": csrf(second.get("/")), "assignment_id": 3, "is_pc": "1",
+        }).status_code, 404)
+
+        first_token = csrf(first.get(student_page))
+        self.assertEqual(first.post(endpoint, data={
+            "_csrf": first_token, "assignment_id": 3, "is_pc": "1", "is_cd": "1",
+        }).status_code, 302)
+        self.assertEqual(self.save_weekly(first, 3, "outreach_type", "ra").status_code, 200)
+        self.assertEqual(self.save_weekly(first, 3, "response_status", "impactful").status_code, 200)
+        self.assertEqual(self.save_weekly(first, 3, "follow_up_day", "4").status_code, 200)
+        weekly = first.get("/acompanhamento").get_data(as_text=True)
+        for visible in (
+            f'{badges}>PC</span>', f'{badges}>C&amp;D</span>', f'{badges}>Brasil</span>',
+            'data-tone="green" selected>RA', 'data-tone="yellow" selected>Significativa de Impacto',
+            'data-tone="lilac" selected>Padrão', '<option value="" selected>Select</option>',
+        ):
+            self.assertIn(visible, weekly)
+        report = supervisor.get("/acompanhamento?mentor=2").get_data(as_text=True)
+        self.assertIn('data-tone="green">RA</span>', report)
+        self.assertIn('data-tone="yellow">Significativa de Impacto</span>', report)
+        self.assertIn('data-tone="lilac">Padrão</span>', report)
+
+        supervisor_token = csrf(supervisor.get(student_page))
+        supervisor.post(student_page + "/transferir", data={"_csrf": supervisor_token, "mentor": 3})
+        self.assertEqual(first.post(endpoint, data={"_csrf": first_token, "assignment_id": 3}).status_code, 404)
+        self.assertNotIn(f'{badges}>PC</span>', first.get(student_page).get_data(as_text=True))
+        self.assertIn(f'{badges}>PC</span>', second.get(student_page).get_data(as_text=True))
+        self.assertEqual(second.post(endpoint, data={
+            "_csrf": csrf(second.get(student_page)), "assignment_id": 4, "is_cd": "1", "country": "Chile",
+        }).status_code, 302)
+        updated = second.get("/acompanhamento").get_data(as_text=True)
+        self.assertNotIn(f'{badges}>PC</span>', updated)
+        self.assertIn(f'{badges}>C&amp;D</span>', updated)
+        self.assertIn(f'{badges}>Brasil</span>', updated)
+        self.assertNotIn(f'{badges}>Chile</span>', updated)
+
+        supervisor.post(endpoint, data={"_csrf": supervisor_token, "country": "Chile"})
+        self.assertIn(f'{badges}>Chile</span>', second.get("/").get_data(as_text=True))
+
     def test_weekly_access_filters_and_transfer_count_both_followups(self):
         supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
         self.assertEqual(self.save_weekly(mentor_two, 1, "follow_up_day", "0").status_code, 404)
@@ -190,8 +244,8 @@ class SharedPilotTests(unittest.TestCase):
         })
         self.assertEqual(result.status_code, 302)
         self.assertEqual(self.save_weekly(mentor_one, 1, "doc_initial", "").status_code, 404)
-        self.assertNotIn(b"Significativa de impacto", mentor_one.get("/alunos/1").data)
-        self.assertNotIn(b"1 Pillar - Personalizado", mentor_two.get("/alunos/1").data)
+        self.assertNotIn(b"Significativa de Impacto", mentor_one.get("/alunos/1").data)
+        self.assertNotIn(b"Pillar 1 - Personalizado", mentor_two.get("/alunos/1").data)
         self.assertEqual(self.save_weekly(mentor_two, 3, "follow_up_day", "0").status_code, 200)
         for mentor in (mentor_one, mentor_two):
             goals = mentor.get("/acompanhamento/metas").json["goals"]
@@ -274,8 +328,8 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(mentor_one.get("/acompanhamento/metas").json["goals"][0]["completed"], 1)
         self.assertEqual(mentor_two.get("/acompanhamento/metas").json["goals"][1]["completed"], 1)
         detail = supervisor.get("/alunos/1").get_data(as_text=True)
-        self.assertIn("1 Pillar - Personalizado", detail)
-        self.assertIn("2 Pillar - Convite à chamada de vídeo", detail)
+        self.assertIn("Pillar 1 - Personalizado", detail)
+        self.assertIn("Pillar 2 - Convite à chamada de vídeo", detail)
         self.assertIn(f"Desistência na semana de {week} · Financeiro", detail)
         self.assertNotIn("Confirmar transferência", detail)
         self.assertIn(b"Financeiro", mentor_two.get("/alunos/1").data)

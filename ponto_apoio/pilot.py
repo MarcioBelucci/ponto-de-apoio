@@ -14,9 +14,11 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
-from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA, assignment_history, register_pilot_weekly
-from ponto_apoio.services.weekly_goals import FOLLOW_UP_TYPES
-from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS, OUTREACH_TYPES, RESPONSE_STATUSES
+from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
+from ponto_apoio.pilot_weekly import (
+    FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, register_pilot_weekly,
+)
+from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS
 
 
 SCHEMA = """
@@ -45,6 +47,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS active_assignment ON assignments(student_id) W
 
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 PENDING_SECONDS = 600
+STUDENT_IDENTIFICATION_COLUMNS = {
+    "country": "TEXT NOT NULL DEFAULT ''",
+    "is_pc": "INTEGER NOT NULL DEFAULT 0 CHECK(is_pc IN (0, 1))",
+    "is_cd": "INTEGER NOT NULL DEFAULT 0 CHECK(is_cd IN (0, 1))",
+}
 
 
 def create_pilot(config=None, email_auth=None):
@@ -80,6 +87,10 @@ def create_pilot(config=None, email_auth=None):
         raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
     with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
         db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA)
+        columns = {column[0] for column in db.execute("SELECT * FROM demo_students LIMIT 0").description}
+        for column, definition in STUDENT_IDENTIFICATION_COLUMNS.items():
+            if column not in columns:
+                db.execute(f"ALTER TABLE demo_students ADD COLUMN {column} {definition}")
         if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
             seed_pilot(db, app.config)
 
@@ -188,11 +199,12 @@ def create_pilot(config=None, email_auth=None):
         db = get_db()
         supervisor = g.account["role"] == "supervisor"
         students = db.execute("""
-            SELECT demo_students.id, demo_students.name, MAX(CASE WHEN assignments.ended_at IS NULL THEN 1 ELSE 0 END) AS active
-            FROM demo_students JOIN assignments ON demo_students.id=assignments.student_id
-            WHERE ? OR assignments.mentor_id=?
-            GROUP BY demo_students.id, demo_students.name
-            ORDER BY active DESC, demo_students.name
+            SELECT s.id, s.name, s.country, s.is_pc, s.is_cd,
+                   MAX(CASE WHEN a.ended_at IS NULL THEN 1 ELSE 0 END) AS active
+            FROM demo_students s JOIN assignments a ON s.id=a.student_id
+            WHERE ? OR a.mentor_id=?
+            GROUP BY s.id, s.name, s.country, s.is_pc, s.is_cd
+            ORDER BY active DESC, s.name
         """, (supervisor, g.account["id"])).fetchall()
         mentors = db.execute(
             "SELECT id, name, email, enabled FROM accounts WHERE role='mentor' ORDER BY name"
@@ -206,6 +218,10 @@ def create_pilot(config=None, email_auth=None):
 
         name = " ".join(request.form.get("name", "").split())
         mentor = request.form.get("mentor", type=int)
+        country = " ".join(request.form.get("country", "").split())
+        if len(country) > 80:
+            flash("Informe um país com até 80 caracteres.", "error")
+            return redirect(url_for("portfolio"))
         if not name or len(name) > 100:
             flash("Informe um nome de aluno fictício com até 100 caracteres.", "error")
             return redirect(url_for("portfolio"))
@@ -215,7 +231,9 @@ def create_pilot(config=None, email_auth=None):
             if not active_mentor(db, mentor):
                 flash("Selecione um mentor ativo para cadastrar o aluno.", "error")
                 return redirect(url_for("portfolio"))
-            student_id = db.execute("INSERT INTO demo_students(name) VALUES (?) RETURNING id", (name,)).fetchone()["id"]
+            student_id = db.execute(
+                "INSERT INTO demo_students(name, country) VALUES (?, ?) RETURNING id", (name, country),
+            ).fetchone()["id"]
             db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
 
         flash("Aluno cadastrado e atribuído ao mentor.", "success")
@@ -227,7 +245,7 @@ def create_pilot(config=None, email_auth=None):
         supervisor = g.account["role"] == "supervisor"
         assignments = db.execute("""
             SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
-                   d.week_start AS drop_week, d.reason AS drop_reason
+                   s.country, s.is_pc, s.is_cd, d.week_start AS drop_week, d.reason AS drop_reason
             FROM assignments a JOIN accounts m ON a.mentor_id=m.id
             JOIN demo_students s ON a.student_id=s.id
             LEFT JOIN pilot_drops d ON d.assignment_id=a.id
@@ -245,6 +263,31 @@ def create_pilot(config=None, email_auth=None):
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
+
+    @app.post("/alunos/<int:student_id>/identificacao")
+    def update_student_identification(student_id):
+        db = get_db()
+        with db.transaction():
+            if g.account["role"] == "supervisor":
+                country = " ".join(request.form.get("country", "").split())
+                if len(country) > 80:
+                    flash("Informe um país com até 80 caracteres.", "error")
+                    return redirect(url_for("student_details", student_id=student_id))
+                changed = db.execute(
+                    "UPDATE demo_students SET country=? WHERE id=?", (country, student_id),
+                ).rowcount
+            else:
+                changed = db.execute("""
+                    UPDATE demo_students SET is_pc=?, is_cd=? WHERE id=? AND EXISTS (
+                        SELECT 1 FROM assignments a JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
+                        WHERE a.id=? AND a.student_id=demo_students.id AND a.mentor_id=? AND a.ended_at IS NULL
+                    )
+                """, (int(request.form.get("is_pc") == "1"), int(request.form.get("is_cd") == "1"),
+                      student_id, request.form.get("assignment_id", type=int), g.account["id"])).rowcount
+            if not changed:
+                abort(404)
+        flash("Identificação do aluno atualizada.", "success")
+        return redirect(url_for("student_details", student_id=student_id))
 
     @app.post("/alunos/<int:student_id>/transferir")
     def transfer(student_id):
