@@ -203,7 +203,7 @@ def create_pilot(config=None, email_auth=None):
                     session.clear()
                     session["account_id"] = account["id"]
                     session.permanent = True
-                    return redirect(url_for("portfolio"))
+                    return redirect(url_for("pilot_weekly"))
 
         flash("Código inválido ou expirado. Confira o código ou solicite outro.", "error")
         return redirect(url_for("verify"))
@@ -214,6 +214,14 @@ def create_pilot(config=None, email_auth=None):
         return redirect(url_for("login"))
 
     @app.get("/")
+    def pilot_home():
+        # Preserve links to the portfolio created before it moved to /carteira.
+        portfolio_filters = {name: request.args[name] for name in ("view", "q", "page") if name in request.args}
+        if portfolio_filters:
+            return redirect(url_for("portfolio", **portfolio_filters))
+        return redirect(url_for("pilot_weekly"))
+
+    @app.get("/carteira")
     def portfolio():
         db = get_db()
         supervisor = g.account["role"] == "supervisor"

@@ -56,7 +56,7 @@ class SharedPilotTests(unittest.TestCase):
         client = self.app.test_client()
         response = self.request_code(client, email)
         response = client.post("/confirmar", data={"_csrf": csrf(response), "code": "123456"})
-        self.assertEqual(response.location, "/")
+        self.assertEqual(response.location, "/acompanhamento")
         return client
 
     def test_invite_required_and_wrong_code_keeps_login_blocked(self):
@@ -72,10 +72,22 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(rejected.location, "/confirmar")
         self.assertEqual(client.get("/").location, "/entrar")
 
+    def test_home_opens_weekly_page_for_each_role(self):
+        for email, heading in zip(self.emails, ("Resumo semanal", "Acompanhamento", "Acompanhamento")):
+            with self.subTest(role=heading):
+                client = self.enter(email)
+                home = client.get("/", follow_redirects=True)
+                self.assertEqual(home.request.path, "/acompanhamento")
+                self.assertIn(f"<h1>{heading}</h1>".encode(), home.data)
+                self.assertIn(b'href="/carteira">Carteira</a>', home.data)
+                self.assertIn(b'<h1>Carteira de alunos</h1>', client.get("/carteira").data)
+                self.assertEqual(client.get("/?view=history&q=exemplo&page=2").location,
+                                 "/carteira?view=history&q=exemplo&page=2")
+
     def test_transfer_preserves_read_only_history_and_separates_mentor_views(self):
         supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
-        self.assertIn(b"Ana Exemplo", mentor_one.get("/").data)
-        self.assertNotIn(b"Bruno Exemplo", mentor_one.get("/").data)
+        self.assertIn(b"Ana Exemplo", mentor_one.get("/carteira").data)
+        self.assertNotIn(b"Bruno Exemplo", mentor_one.get("/carteira").data)
         self.assertEqual(mentor_one.get("/alunos/2").status_code, 404)
         self.assertEqual(mentor_two.get("/alunos/1").status_code, 404)
         endpoint = "/alunos/1/transferir"
@@ -85,12 +97,12 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(supervisor.post(endpoint, data={
             "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
         }).status_code, 302)
-        self.assertNotIn(b"Ana Exemplo", mentor_one.get("/").data)
-        self.assertIn(b"Ana Exemplo", mentor_one.get("/?view=history").data)
-        self.assertIn(b"Ana Exemplo", mentor_two.get("/").data)
-        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/?view=history").data)
-        self.assertIn(b"Ana Exemplo", supervisor.get("/").data)
-        self.assertNotIn(b"Ana Exemplo", supervisor.get("/?view=history").data)
+        self.assertNotIn(b"Ana Exemplo", mentor_one.get("/carteira").data)
+        self.assertIn(b"Ana Exemplo", mentor_one.get("/carteira?view=history").data)
+        self.assertIn(b"Ana Exemplo", mentor_two.get("/carteira").data)
+        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/carteira?view=history").data)
+        self.assertIn(b"Ana Exemplo", supervisor.get("/carteira").data)
+        self.assertNotIn(b"Ana Exemplo", supervisor.get("/carteira?view=history").data)
         old = mentor_one.get("/alunos/1").get_data(as_text=True)
         new = mentor_two.get("/alunos/1").get_data(as_text=True)
         overview = supervisor.get("/alunos/1").get_data(as_text=True)
@@ -115,26 +127,26 @@ class SharedPilotTests(unittest.TestCase):
             student_id = db.execute("INSERT INTO demo_students(name) VALUES ('Ágata Reservada')").lastrowid
             db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, 3)", (student_id,))
 
-        active = mentor.get("/?q=AGATA").get_data(as_text=True)
+        active = mentor.get("/carteira?q=AGATA").get_data(as_text=True)
         self.assertIn("Exibindo 20 de 21 aluno(s).", active)
         self.assertIn("Ágata A20", active)
         self.assertNotIn("Ágata A21", active)
         self.assertNotIn("Ágata H01", active)
-        self.assertIn('href="/?q=AGATA&amp;page=2">Próxima', active)
-        self.assertNotIn("Ágata Reservada", mentor.get("/?q=AGATA&page=2").get_data(as_text=True))
-        self.assertIn("Ágata Reservada", supervisor.get("/?q=AGATA&page=2").get_data(as_text=True))
+        self.assertIn('href="/carteira?q=AGATA&amp;page=2">Próxima', active)
+        self.assertNotIn("Ágata Reservada", mentor.get("/carteira?q=AGATA&page=2").get_data(as_text=True))
+        self.assertIn("Ágata Reservada", supervisor.get("/carteira?q=AGATA&page=2").get_data(as_text=True))
 
-        history = mentor.get("/?view=history&q=agata&page=99").get_data(as_text=True)
+        history = mentor.get("/carteira?view=history&q=agata&page=99").get_data(as_text=True)
         self.assertIn("Exibindo 1 de 21 aluno(s).", history)
         self.assertIn("Página 2 de 2", history)
         self.assertNotIn("Ágata H20", history)
         self.assertNotIn("Ágata A21", history)
         link = re.search(r'href="([^"]+)">Ágata H21</a>', history)[1].replace("&amp;", "&")
         detail = mentor.get(link).get_data(as_text=True)
-        self.assertIn('href="/?view=history&amp;q=agata&amp;page=2">Voltar à carteira', detail)
+        self.assertIn('href="/carteira?view=history&amp;q=agata&amp;page=2">Voltar à carteira', detail)
         self.assertNotIn("Editar dados do aluno", detail)
         self.assertIn("Somente leitura", detail)
-        self.assertIn("Nenhum aluno encontrado", mentor.get("/?q=agata+reservada").get_data(as_text=True))
+        self.assertIn("Nenhum aluno encontrado", mentor.get("/carteira?q=agata+reservada").get_data(as_text=True))
 
     def test_mentor_edits_only_current_student_profile(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
@@ -152,11 +164,11 @@ class SharedPilotTests(unittest.TestCase):
         saved = first.post("/alunos/1/editar", data=edit, follow_redirects=True)
         self.assertIn(b"Cadastro atualizado.", saved.data)
         self.assertIn(b"12025550100", saved.data)
-        self.assertIn(b"Ana Exemplo Revista", first.get("/").data)
+        self.assertIn(b"Ana Exemplo Revista", first.get("/carteira").data)
         self.assertIn(b"Atualizado na carteira", supervisor.get("/alunos/1").data)
         self.assertEqual(first.post("/alunos/2/editar", data={**edit, "assignment_id": 2}).status_code, 404)
 
-        token = csrf(supervisor.get("/"))
+        token = csrf(supervisor.get("/carteira"))
         self.assertEqual(supervisor.post("/alunos/1/transferir", data={"_csrf": token, "mentor": 3}).status_code, 302)
         self.assertEqual(first.post("/alunos/1/editar", data=edit).status_code, 404)
         self.assertNotIn(b"Editar dados do aluno", first.get("/alunos/1").data)
@@ -176,16 +188,16 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_supervisor_invites_and_revokes_mentor(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
-        self.assertEqual(mentor.post("/convites", data={"_csrf": csrf(mentor.get("/"))}).status_code, 403)
+        self.assertEqual(mentor.post("/convites", data={"_csrf": csrf(mentor.get("/carteira"))}).status_code, 403)
         new_email = "mentor3@example.org"
         response = supervisor.post("/convites", data={
-            "_csrf": csrf(supervisor.get("/")), "email": new_email, "name": "Mentor 3",
+            "_csrf": csrf(supervisor.get("/carteira")), "email": new_email, "name": "Mentor 3",
         })
         self.assertEqual(response.status_code, 302)
         new_mentor = self.enter(new_email)
-        self.assertIn(b"Nenhum aluno atrib", new_mentor.get("/").data)
+        self.assertIn(b"Nenhum aluno atrib", new_mentor.get("/carteira").data)
 
-        response = supervisor.post("/mentores/2/desativar", data={"_csrf": csrf(supervisor.get("/"))})
+        response = supervisor.post("/mentores/2/desativar", data={"_csrf": csrf(supervisor.get("/carteira"))})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(mentor.get("/alunos/1").location, "/entrar")
         self.request_code(mentor, self.emails[1])
@@ -200,9 +212,9 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_manual_registration_shows_in_weekly_and_preserves_history_on_transfer(self):
         supervisor, old_mentor, new_mentor = (self.enter(email) for email in self.emails)
-        overview = supervisor.get("/")
+        overview = supervisor.get("/carteira")
         self.assertIn(b"Cadastrar aluno fict", overview.data)
-        self.assertNotIn(b"Cadastrar aluno fict", old_mentor.get("/").data)
+        self.assertNotIn(b"Cadastrar aluno fict", old_mentor.get("/carteira").data)
 
         created = supervisor.post("/alunos", data={
             "_csrf": csrf(overview), "name": "  Clara   Exemplo  ", "mentor": 2,
@@ -233,9 +245,9 @@ class SharedPilotTests(unittest.TestCase):
     def test_manual_registration_rejects_unauthorized_or_invalid_assignments(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
         self.assertEqual(mentor.post("/alunos", data={
-            "_csrf": csrf(mentor.get("/")), "name": "Clara Exemplo", "mentor": 2,
+            "_csrf": csrf(mentor.get("/carteira")), "name": "Clara Exemplo", "mentor": 2,
         }).status_code, 403)
-        supervisor_token = csrf(supervisor.get("/"))
+        supervisor_token = csrf(supervisor.get("/carteira"))
         supervisor.post("/mentores/3/desativar", data={"_csrf": supervisor_token})
         for name, mentor_id in ((" ", 2), ("Clara Exemplo", ""), ("Clara Exemplo", 1),
                                 ("Clara Exemplo", 3), ("Clara Exemplo", 999)):
@@ -252,7 +264,7 @@ class SharedPilotTests(unittest.TestCase):
     def test_manual_registration_warns_supervisor_of_duplicate_in_another_portfolio(self):
         supervisor = self.enter(self.emails[0])
         response = supervisor.post("/alunos", data={
-            "_csrf": csrf(supervisor.get("/")), "name": "  bRuNo   EXEMPLO  ", "mentor": 2,
+            "_csrf": csrf(supervisor.get("/carteira")), "name": "  bRuNo   EXEMPLO  ", "mentor": 2,
         }, follow_redirects=True)
         self.assertEqual(response.request.path, "/alunos/3")
         self.assertIn(b"Aluno cadastrado e atrib", response.data)
@@ -263,8 +275,8 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_manual_edit_warns_only_about_other_active_students_in_visible_scope(self):
         supervisor, first = (self.enter(email) for email in self.emails[:2])
-        chief_token = csrf(supervisor.get("/"))
-        mentor_token = csrf(first.get("/"))
+        chief_token = csrf(supervisor.get("/carteira"))
+        mentor_token = csrf(first.get("/carteira"))
         endpoint = "/alunos/1/editar"
         marker = b'<div class="flash warning"'
         edit = {"_csrf": mentor_token, "assignment_id": 1, "name": "Ana Exemplo"}
@@ -292,19 +304,19 @@ class SharedPilotTests(unittest.TestCase):
     def test_student_badges_follow_active_assignment_and_weekly_colors(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         result = supervisor.post("/alunos", data={
-            "_csrf": csrf(supervisor.get("/")), "name": "Clara Exemplo", "mentor": 2,
+            "_csrf": csrf(supervisor.get("/carteira")), "name": "Clara Exemplo", "mentor": 2,
             "country": "  Brasil  ", "is_pc": "1", "is_cd": "1",
         })
         self.assertEqual(result.location, "/alunos/3")
         student_page = "/alunos/3"
         endpoint = student_page + "/identificacao"
         badges = 'class="pilot-student-badge"'
-        original = first.get("/").get_data(as_text=True)
+        original = first.get("/carteira").get_data(as_text=True)
         self.assertIn(f'{badges}>Brasil</span>', original)
         self.assertNotIn(f'{badges}>PC</span>', original)
         self.assertNotIn(f'{badges}>C&amp;D</span>', original)
         self.assertEqual(second.post(endpoint, data={
-            "_csrf": csrf(second.get("/")), "assignment_id": 3, "is_pc": "1",
+            "_csrf": csrf(second.get("/carteira")), "assignment_id": 3, "is_pc": "1",
         }).status_code, 404)
 
         first_token = csrf(first.get(student_page))
@@ -341,7 +353,7 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn(f'{badges}>Chile</span>', updated)
 
         supervisor.post(endpoint, data={"_csrf": supervisor_token, "country": "Chile"})
-        self.assertIn(f'{badges}>Chile</span>', second.get("/").get_data(as_text=True))
+        self.assertIn(f'{badges}>Chile</span>', second.get("/carteira").get_data(as_text=True))
 
     def test_weekly_access_filters_and_transfer_count_both_followups(self):
         supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
@@ -400,7 +412,7 @@ class SharedPilotTests(unittest.TestCase):
             "_csrf": csrf(mentor.get("/acompanhamento")), **values,
         }).status_code, 403)
         response = supervisor.post(endpoint, data={
-            "_csrf": csrf(supervisor.get("/")), **values,
+            "_csrf": csrf(supervisor.get("/carteira")), **values,
         }, follow_redirects=True)
         self.assertIn("Metas atualizadas", response.get_data(as_text=True))
         self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "2").status_code, 409)
@@ -408,7 +420,7 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(self.save_weekly(mentor, 1, "follow_up_day", "0", previous).status_code, 409)
 
         response = supervisor.post(endpoint, data={
-            "_csrf": csrf(supervisor.get("/")), **values, "target_0": 0,
+            "_csrf": csrf(supervisor.get("/carteira")), **values, "target_0": 0,
         }, follow_redirects=True)
         self.assertIn("abaixo do total", response.get_data(as_text=True))
         goals = mentor.get("/acompanhamento/metas").json["goals"]
@@ -458,7 +470,7 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_dashboard_scopes_missing_phones_and_recent_outreaches(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        token = csrf(supervisor.get("/"))
+        token = csrf(supervisor.get("/carteira"))
         self.assertEqual(supervisor.post("/alunos/2/editar", data={
             "_csrf": token, "name": "Bruno Exemplo", "phone": "12025550100",
         }).status_code, 302)
@@ -469,13 +481,13 @@ class SharedPilotTests(unittest.TestCase):
             "_csrf": token, "assignment_id": 3,
         }).status_code, 302)
 
-        first_token = csrf(first.get("/"))
+        first_token = csrf(first.get("/carteira"))
         for number in range(7):
             first.post("/outreaches/novo", data={
                 "_csrf": first_token, "title": f"Campanha A{number}", "message_template": "Olá!",
             })
         second.post("/outreaches/novo", data={
-            "_csrf": csrf(second.get("/")), "title": "Campanha do Mentor 2", "message_template": "Olá!",
+            "_csrf": csrf(second.get("/carteira")), "title": "Campanha do Mentor 2", "message_template": "Olá!",
         })
         self.assertEqual(first.post("/outreaches/7/arquivar", data={"_csrf": first_token}).status_code, 302)
         self.assertEqual(first.post("/outreaches/6/destinatarios/1", data={
@@ -533,11 +545,11 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"Financeiro", supervisor.get("/drops").data)
         self.assertNotIn(b"Ana Exemplo", mentor_one.get("/drops").data)
 
-        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/").data)
-        self.assertNotIn(b"Ana Exemplo", supervisor.get("/").data)
-        self.assertIn(b"Ana Exemplo", mentor_two.get("/?view=history").data)
-        self.assertIn(b"Ana Exemplo", mentor_one.get("/?view=history").data)
-        self.assertEqual(supervisor.get("/?view=history").data.count(b">Ana Exemplo</a>"), 1)
+        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/carteira").data)
+        self.assertNotIn(b"Ana Exemplo", supervisor.get("/carteira").data)
+        self.assertIn(b"Ana Exemplo", mentor_two.get("/carteira?view=history").data)
+        self.assertIn(b"Ana Exemplo", mentor_one.get("/carteira?view=history").data)
+        self.assertEqual(supervisor.get("/carteira?view=history").data.count(b">Ana Exemplo</a>"), 1)
         self.assertIn(b"data-team-followups>2</td>", supervisor.get("/acompanhamento").data)
         self.assertEqual(mentor_one.get("/acompanhamento/metas").json["goals"][0]["completed"], 1)
         self.assertEqual(mentor_two.get("/acompanhamento/metas").json["goals"][1]["completed"], 1)
@@ -564,7 +576,7 @@ class SharedPilotTests(unittest.TestCase):
         week = current_week()
         payload = {"assignment_id": 1, "week": week.isoformat(), "reason": "Outro"}
         self.assertEqual(supervisor.post("/drops", data={
-            "_csrf": csrf(supervisor.get("/")), **payload,
+            "_csrf": csrf(supervisor.get("/carteira")), **payload,
         }).status_code, 403)
         payload["_csrf"] = csrf(form)
         for overrides in ({"week": (week - timedelta(weeks=1)).isoformat()},
@@ -656,7 +668,7 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_board_rejects_invalid_links_and_saves_edits(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
-        payload = {"_csrf": csrf(supervisor.get("/")), "week": current_week().isoformat()}
+        payload = {"_csrf": csrf(supervisor.get("/carteira")), "week": current_week().isoformat()}
         bad_url = "javascript:exemplo()"
         for endpoint, data in (
             ("/avisos", {"title": "Aviso inválido", "message": "Texto", "url": bad_url}),
@@ -684,14 +696,14 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_complete_profile_archive_restore_and_link_duplicate_history(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        token = csrf(supervisor.get("/"))
+        token = csrf(supervisor.get("/carteira"))
         data = {"_csrf": token, "name": "Clara Exemplo", "country": "Chile", "phone": "+1 (202) 555-0100",
                 "email": "clara@example.org", "program": "BYU MLP", "notes": "Observação fictícia"}
         created = supervisor.post("/alunos", data={**data, "mentor": 2})
         self.assertEqual(created.location, "/alunos/3")
         self.assertIn(b"12025550100", first.get("/alunos/3").data)
         self.assertEqual(second.post("/alunos/3/editar", data={
-            **data, "_csrf": csrf(second.get("/")), "assignment_id": 3, "name": "Outro nome",
+            **data, "_csrf": csrf(second.get("/carteira")), "assignment_id": 3, "name": "Outro nome",
         }).status_code, 404)
         self.assertEqual(supervisor.post("/alunos/3/editar", data={
             **data, "country": "Brasil", "phone": "+1 202 555 0101",
@@ -699,7 +711,7 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"12025550101", first.get("/alunos/3").data)
         self.assertEqual(self.save_weekly(first, 3, "doc_final", "1").status_code, 200)
         self.assertEqual(first.post("/outreaches/novo", data={
-            "_csrf": csrf(first.get("/")), "title": "Campanha do cadastro conciliado", "message_template": "Olá, {nome}!",
+            "_csrf": csrf(first.get("/carteira")), "title": "Campanha do cadastro conciliado", "message_template": "Olá, {nome}!",
         }).status_code, 302)
         self.assertEqual(supervisor.post("/alunos/3/arquivar", data={**data, "assignment_id": 3}).status_code, 302)
         self.assertNotIn(b"12025550101", first.get("/alunos/3").data)
@@ -726,7 +738,7 @@ class SharedPilotTests(unittest.TestCase):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         token = csrf(supervisor.get("/importar"))
         self.assertEqual(first.get("/importar").status_code, 403)
-        self.assertEqual(first.post("/importar/confirmar", data={"_csrf": csrf(first.get("/"))}).status_code, 403)
+        self.assertEqual(first.post("/importar/confirmar", data={"_csrf": csrf(first.get("/carteira"))}).status_code, 403)
         sheet = (
             "Nome;Telefone;Email;País\nClara Exemplo;12025550100.0;clara@example.org;Chile\n"
             "Davi Exemplo;inválido;;Brasil\nAna Exemplo;;;Brasil\n"
@@ -759,7 +771,7 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_excel_import_updates_only_blank_contacts_of_selected_mentor(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        token = csrf(supervisor.get("/"))
+        token = csrf(supervisor.get("/carteira"))
         supervisor.post("/alunos/1/editar", data={"_csrf": token, "name": "Ana Exemplo", "email": "ana@example.org"})
         workbook = Workbook()
         workbook.active.append(["Nome", "Telefone", "E-mail"])
@@ -787,9 +799,9 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_campaign_whatsapp_links_and_send_tracking_are_scoped_to_portfolio(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        chief_token = csrf(supervisor.get("/"))
-        first_token = csrf(first.get("/"))
-        second_token = csrf(second.get("/"))
+        chief_token = csrf(supervisor.get("/carteira"))
+        first_token = csrf(first.get("/carteira"))
+        second_token = csrf(second.get("/carteira"))
         supervisor.post("/alunos/1/editar", data={
             "_csrf": chief_token, "name": "Ana Exemplo", "phone": "+1 (202) 555-0100",
         })
@@ -831,9 +843,9 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_student_campaign_history_preserves_assignments_and_send_dates(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        supervisor_token = csrf(supervisor.get("/"))
-        first_token = csrf(first.get("/"))
-        second_token = csrf(second.get("/"))
+        supervisor_token = csrf(supervisor.get("/carteira"))
+        first_token = csrf(first.get("/carteira"))
+        second_token = csrf(second.get("/carteira"))
         self.assertIn(b"Nenhum outreach registrado para este aluno.", first.get("/alunos/1").data)
 
         first.post("/outreaches/novo", data={
@@ -875,8 +887,8 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_open_campaign_adds_new_assignments_and_closed_campaign_retains_history(self):
         supervisor, first = (self.enter(email) for email in self.emails[:2])
-        owner_token = csrf(first.get("/"))
-        chief_token = csrf(supervisor.get("/"))
+        owner_token = csrf(first.get("/carteira"))
+        chief_token = csrf(supervisor.get("/carteira"))
         first.post("/outreaches/novo", data={
             "_csrf": owner_token, "title": "Carteira", "message_template": "Olá, {nome}!",
         })
@@ -932,9 +944,9 @@ class SharedPilotTests(unittest.TestCase):
 
     def test_only_campaign_owner_can_archive_and_recover_as_closed(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
-        first_token = csrf(first.get("/"))
-        supervisor_token = csrf(supervisor.get("/"))
-        second_token = csrf(second.get("/"))
+        first_token = csrf(first.get("/carteira"))
+        supervisor_token = csrf(supervisor.get("/carteira"))
+        second_token = csrf(second.get("/carteira"))
         first.post("/outreaches/novo", data={
             "_csrf": first_token, "title": "Envios preservados", "message_template": "Olá, {nome}!",
         })
@@ -982,7 +994,7 @@ class SharedPilotTests(unittest.TestCase):
         config = self.app.config
         first = self.enter(self.emails[1])
         first.post("/outreaches/novo", data={
-            "_csrf": csrf(first.get("/")), "title": "Campanha anterior", "message_template": "Mensagem fictícia",
+            "_csrf": csrf(first.get("/carteira")), "title": "Campanha anterior", "message_template": "Mensagem fictícia",
         })
         with closing(sqlite3.connect(config["PILOT_DATABASE"])) as db, db:
             db.execute("ALTER TABLE pilot_campaigns DROP COLUMN archived_at")
@@ -990,7 +1002,7 @@ class SharedPilotTests(unittest.TestCase):
         create_pilot(config, self.auth)
         self.assertIn(b"Campanha anterior", first.get("/outreaches").data)
         self.assertIn(b"0 de 1 enviados", first.get("/outreaches/1").data)
-        self.assertEqual(first.post("/outreaches/1/arquivar", data={"_csrf": csrf(first.get("/"))}).status_code, 302)
+        self.assertEqual(first.post("/outreaches/1/arquivar", data={"_csrf": csrf(first.get("/carteira"))}).status_code, 302)
         create_pilot(config, self.auth)
         self.assertIn(b"Campanha anterior", first.get("/outreaches?view=archived").data)
 
