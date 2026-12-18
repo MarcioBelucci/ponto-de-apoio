@@ -27,6 +27,25 @@ if (progressPanel) {
                 const bar = progressPanel.querySelector(`[data-goal-bar="${goal.day}"]`);
                 bar.max = goal.target || 1;
                 bar.value = goal.completed;
+
+                const list = progressPanel.querySelector(`[data-goal-students="${goal.day}"]`);
+                const empty = progressPanel.querySelector(`[data-goal-empty="${goal.day}"]`);
+                const students = goal.students.map(student => {
+                    const item = document.createElement('li');
+                    const link = document.createElement('a');
+                    link.href = student.url;
+                    link.textContent = student.name;
+                    item.append(link);
+                    if (student.ended_at) {
+                        const label = document.createElement('small');
+                        label.textContent = ' · Atribuição encerrada';
+                        item.append(label);
+                    }
+                    return item;
+                });
+                list.replaceChildren(...students);
+                list.hidden = students.length === 0;
+                empty.hidden = students.length > 0;
             }
         } catch {
             // The follow-up is saved. Refreshing the page will retrieve the current totals.

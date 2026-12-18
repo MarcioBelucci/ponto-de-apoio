@@ -86,12 +86,15 @@ def requested_week(current):
 
 
 def mentor_goals(db, mentor_id, week):
-    counts = {row["follow_up_day"]: row["completed"] for row in db.execute("""
-        SELECT w.follow_up_day, COUNT(*) AS completed
+    students = {day: [] for day in FOLLOW_UP_TYPES}
+    for row in db.execute("""
+        SELECT w.follow_up_day, s.id AS student_id, s.name, a.ended_at
         FROM pilot_weekly_outreach w JOIN assignments a ON a.id=w.assignment_id
+        JOIN demo_students s ON s.id=a.student_id
         WHERE w.week_start=? AND a.mentor_id=? AND w.follow_up_day IS NOT NULL
-        GROUP BY w.follow_up_day
-    """, (week.isoformat(), mentor_id))}
+        ORDER BY LOWER(s.name), a.id
+    """, (week.isoformat(), mentor_id)):
+        students[row["follow_up_day"]].append(dict(row))
     targets = {row["day"]: row["target"] for row in db.execute("""
         SELECT t.day, t.target FROM pilot_goal_targets t
         WHERE t.mentor_id=? AND t.effective_week=(
@@ -100,10 +103,11 @@ def mentor_goals(db, mentor_id, week):
         )
     """, (mentor_id, week.isoformat()))}
     goals = [
-        dict(day=day, label=label, target=targets.get(day, default), completed=counts.get(day, 0))
+        dict(day=day, label=label, target=targets.get(day, default),
+             completed=len(students[day]), students=students[day])
         for day, (label, default) in GOALS.items()
     ]
-    return goals, sum(counts.values())
+    return goals, sum(map(len, students.values()))
 
 
 def list_mentors(db, week, current):
@@ -149,7 +153,7 @@ def save_weekly_field(db, assignment_id, week_start, field, value):
     """, (assignment_id, week_start, value))
 
 
-def register_pilot_weekly(app, get_db):
+def register_pilot_weekly(app, get_db, list_campaigns):
     @app.get("/acompanhamento")
     def pilot_weekly():
         current = current_week()
@@ -174,14 +178,18 @@ def register_pilot_weekly(app, get_db):
             goals, followups = mentor_goals(db, mentor["id"], week)
             report.append(dict(mentor=mentor, goals=goals, followups=followups))
         totals = [
-            dict(label=label, completed=sum(r["goals"][index]["completed"] for r in report),
-                 target=sum(r["goals"][index]["target"] for r in report))
-            for index, (label, _) in enumerate(GOALS.values())
+            dict(day=day, label=label, completed=sum(r["goals"][index]["completed"] for r in report),
+                 target=sum(r["goals"][index]["target"] for r in report),
+                 students=[dict(student, mentor=row["mentor"]["name"]) for row in report
+                           for student in row["goals"][index]["students"]])
+            for index, (day, (label, _)) in enumerate(GOALS.items())
         ]
 
         goals, students, total, page, pages = [], [], 0, 1, 1
         if selected_mentor is not None:
-            goals, _ = mentor_goals(db, selected_mentor, week)
+            goals = next((row["goals"] for row in report if row["mentor"]["id"] == selected_mentor), [])
+            if not goals:
+                goals, _ = mentor_goals(db, selected_mentor, week)
             terms = normalize_search(search).split()
             rows = [
                 row for row in list_assignments(db, selected_mentor, week)
@@ -189,6 +197,12 @@ def register_pilot_weekly(app, get_db):
                 and all(term in normalize_search(row["full_name"]) for term in terms)
             ]
             students, total, page, pages = paginate(rows, request.args.get("page", type=int))
+
+        missing_phones = db.execute("""
+            SELECT COUNT(*) AS total
+            FROM assignments a JOIN demo_students s ON s.id=a.student_id
+            WHERE a.ended_at IS NULL AND (? OR a.mentor_id=?) AND TRIM(s.phone)=''
+        """, (selected_mentor is None, selected_mentor)).fetchone()["total"]
 
         return render_template(
             "pilot/weekly.html", week=week, current=current,
@@ -200,6 +214,7 @@ def register_pilot_weekly(app, get_db):
             team_followups=sum(row["followups"] for row in report),
             students=students, total=total, page=page, pages=pages,
             notices=list_notices(db, week), kb_links=list_kb_links(db),
+            missing_phones=missing_phones, recent_campaigns=list_campaigns(db, selected_mentor, limit=5),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
@@ -210,6 +225,9 @@ def register_pilot_weekly(app, get_db):
             abort(403)
         week = requested_week(current_week())
         goals, _ = mentor_goals(get_db(), g.account["id"], week)
+        for goal in goals:
+            for student in goal["students"]:
+                student["url"] = url_for("student_details", student_id=student["student_id"])
         return jsonify(goals=goals)
 
     @app.post("/acompanhamento/<int:assignment_id>")

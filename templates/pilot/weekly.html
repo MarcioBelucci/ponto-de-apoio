@@ -16,6 +16,19 @@
     <input type="hidden" name="{{ name }}" value="{{ value }}">
   {% endfor %}
 {% endmacro %}
+{% macro goal_students(goal, show_mentor=false) %}
+  <details class="pilot-goal-students">
+    <summary>Alunos da meta</summary>
+    <ul data-goal-students="{{ goal.day }}"{% if not goal.students %} hidden{% endif %}>
+      {% for student in goal.students %}
+        <li>
+          <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.name }}</a>{% if show_mentor %} <small>· {{ student.mentor }}</small>{% endif %}{% if student.ended_at %} <small>· Atribuição encerrada</small>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    <p data-goal-empty="{{ goal.day }}"{% if goal.students %} hidden{% endif %}>Nenhum aluno registrado.</p>
+  </details>
+{% endmacro %}
 <div class="page-heading">
   <div>
     <h1>{{ 'Resumo semanal' if supervisor else 'Acompanhamento' }}</h1>
@@ -48,7 +61,18 @@
           </tr>
         {% endfor %}
       </tbody>
-      <tfoot><tr><th scope="row">Equipe</th>{% for goal in totals %}<td>{{ goal.completed }}/{{ goal.target }}</td>{% endfor %}<td data-team-followups>{{ team_followups }}</td></tr></tfoot>
+      <tfoot>
+        <tr>
+          <th scope="row">Equipe</th>
+          {% for goal in totals %}
+            <td>
+              {{ goal.completed }}/{{ goal.target }}
+              {% if not show_students %}{{ goal_students(goal, show_mentor=true) }}{% endif %}
+            </td>
+          {% endfor %}
+          <td data-team-followups>{{ team_followups }}</td>
+        </tr>
+      </tfoot>
     </table>
   </div>
   <form method="get" action="{{ url_for('pilot_weekly') }}">
@@ -75,6 +99,7 @@
         <strong>{{ goal.label }}</strong>
         <span data-goal-count="{{ goal.day }}">{{ goal.completed }}/{{ goal.target }}</span>
         <progress data-goal-bar="{{ goal.day }}" aria-label="{{ goal.label }}" max="{{ goal.target or 1 }}" value="{{ goal.completed }}"></progress>
+        {{ goal_students(goal) }}
       </article>
     {% endfor %}
   </div>
@@ -98,6 +123,39 @@
 {% endif %}
 
 {% include 'pilot/board.html' %}
+
+<section class="panel" aria-labelledby="pilot-overview">
+  <h2 id="pilot-overview">Carteira e Outreaches</h2>
+  <p><strong data-missing-phones>{{ missing_phones }}</strong> aluno(s) ativo(s) sem telefone cadastrado</p>
+  <div class="section-title">
+    <h3>Outreaches recentes</h3>
+    <a href="{{ url_for('pilot_campaigns') }}">Ver todos</a>
+  </div>
+  {% if recent_campaigns %}
+    <div class="pilot-table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Outreach</th>
+            {% if supervisor and not show_students %}<th scope="col">Mentor</th>{% endif %}
+            <th scope="col">Envios</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for campaign in recent_campaigns %}
+            <tr>
+              <th scope="row"><a href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) }}">{{ campaign.title }}</a></th>
+              {% if supervisor and not show_students %}<td>{{ campaign.mentor }}</td>{% endif %}
+              <td>{{ campaign.sent }} de {{ campaign.total }} enviados</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>Nenhum outreach recente.</p>
+  {% endif %}
+</section>
 
 {% if show_students %}
 <section class="panel" aria-labelledby="pilot-weekly-list">

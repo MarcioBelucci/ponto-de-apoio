@@ -315,10 +315,14 @@ class SharedPilotTests(unittest.TestCase):
             "q": "ana", "outreach": "ra", "response": "unanswered", "follow_up": "0",
             "documentation_pending": "doc_final",
         }).get_data(as_text=True)
-        self.assertIn("Ana Exemplo", page)
-        self.assertNotIn("Bruno Exemplo", page)
+        results = page.split('aria-labelledby="pilot-weekly-list">', 1)[1]
+        self.assertIn("Ana Exemplo", results)
+        self.assertNotIn("Bruno Exemplo", results)
         empty = mentor_one.get("/acompanhamento?documentation_pending=doc_initial").get_data(as_text=True)
-        self.assertNotIn("Ana Exemplo", empty)
+        goals, results = empty.split('aria-labelledby="pilot-weekly-list">', 1)
+        self.assertIn("Ana Exemplo", goals)
+        self.assertNotIn("Ana Exemplo", results)
+        self.assertIn("Nenhum aluno corresponde", results)
 
         result = supervisor.post("/alunos/1/transferir", data={
             "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
@@ -374,6 +378,91 @@ class SharedPilotTests(unittest.TestCase):
         with patch("ponto_apoio.pilot_weekly.current_week", return_value=week + timedelta(weeks=1)):
             future = mentor.get("/acompanhamento/metas").json["goals"]
             self.assertEqual((future[0]["completed"], future[0]["target"]), (0, 1))
+
+    def test_dashboard_lists_students_for_the_same_goals_and_assignments_it_counts(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        self.assertEqual(self.save_weekly(first, 1, "follow_up_day", "0").status_code, 200)
+        progress = first.get("/acompanhamento/metas").json["goals"]
+        self.assertEqual(progress[0]["completed"], len(progress[0]["students"]))
+        self.assertEqual([s["url"] for s in progress[0]["students"]], ["/alunos/1"])
+        self.assertEqual(self.save_weekly(first, 1, "follow_up_day", "2").status_code, 200)
+        changed = first.get("/acompanhamento/metas").json["goals"]
+        self.assertEqual(changed[0]["students"], [])
+        self.assertEqual([s["name"] for s in changed[1]["students"]], ["Ana Exemplo"])
+
+        self.assertEqual(supervisor.post("/alunos/1/transferir", data={
+            "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
+        }).status_code, 302)
+        other_progress = second.get("/acompanhamento/metas?mentor=2").json["goals"]
+        self.assertEqual(other_progress[1]["students"], [])
+        self.assertEqual(self.save_weekly(second, 3, "follow_up_day", "2").status_code, 200)
+        self.assertEqual(self.save_weekly(second, 2, "follow_up_day", "4").status_code, 200)
+
+        dashboard = first.get("/acompanhamento?q=sem+resultado").get_data(as_text=True)
+        goals = re.search(r'<ul data-goal-students="2">(.*?)</ul>', dashboard, re.S)[1]
+        self.assertIn('href="/alunos/1">Ana Exemplo', goals)
+        self.assertIn("Atribuição encerrada", goals)
+        self.assertNotIn("Bruno Exemplo", goals)
+        team = supervisor.get("/acompanhamento").get_data(as_text=True)
+        invitations = re.search(r'<ul data-goal-students="2">(.*?)</ul>', team, re.S)[1]
+        self.assertEqual(invitations.count('href="/alunos/1">Ana Exemplo'), 2)
+        self.assertIn("Mentor 1", invitations)
+        self.assertIn("Mentor 2", invitations)
+        selected = supervisor.get("/acompanhamento?mentor=3&q=sem+resultado").get_data(as_text=True)
+        selected_goals = re.search(r'<ul data-goal-students="2">(.*?)</ul>', selected, re.S)[1]
+        self.assertEqual(selected_goals.count("Ana Exemplo"), 1)
+        self.assertNotIn("Atribuição encerrada", selected_goals)
+        self.assertNotIn("Bruno Exemplo", selected_goals)
+        previous = (current_week() - timedelta(weeks=1)).isoformat()
+        self.assertEqual(first.get(f"/acompanhamento/metas?week={previous}").json["goals"][1]["students"], [])
+
+    def test_dashboard_scopes_missing_phones_and_recent_outreaches(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/"))
+        self.assertEqual(supervisor.post("/alunos/2/editar", data={
+            "_csrf": token, "name": "Bruno Exemplo", "phone": "12025550100",
+        }).status_code, 302)
+        self.assertEqual(supervisor.post("/alunos", data={
+            "_csrf": token, "name": "Clara Exemplo", "mentor": 2,
+        }).location, "/alunos/3")
+        self.assertEqual(supervisor.post("/alunos/3/arquivar", data={
+            "_csrf": token, "assignment_id": 3,
+        }).status_code, 302)
+
+        first_token = csrf(first.get("/"))
+        for number in range(7):
+            first.post("/outreaches/novo", data={
+                "_csrf": first_token, "title": f"Campanha A{number}", "message_template": "Olá!",
+            })
+        second.post("/outreaches/novo", data={
+            "_csrf": csrf(second.get("/")), "title": "Campanha do Mentor 2", "message_template": "Olá!",
+        })
+        self.assertEqual(first.post("/outreaches/7/arquivar", data={"_csrf": first_token}).status_code, 302)
+        self.assertEqual(first.post("/outreaches/6/destinatarios/1", data={
+            "_csrf": first_token, "send_status": "sent", "outreach_type": "ra", "week": current_week().isoformat(),
+        }).status_code, 302)
+
+        own = first.get("/acompanhamento?mentor=3").data
+        self.assertIn(b"data-missing-phones>1</strong>", own)
+        self.assertIn(b' href="/outreaches/6">Campanha A5</a>', own)
+        self.assertIn(b"1 de 1 enviados", own)
+        self.assertIn(b"Campanha A1", own)
+        for title in (b"Campanha A0", b"Campanha A6", b"Campanha do Mentor 2"):
+            self.assertNotIn(title, own)
+
+        other = second.get("/acompanhamento").data
+        self.assertIn(b"data-missing-phones>0</strong>", other)
+        self.assertIn(b"Campanha do Mentor 2", other)
+        self.assertNotIn(b"Campanha A5", other)
+        team = supervisor.get("/acompanhamento").data
+        self.assertIn(b"data-missing-phones>1</strong>", team)
+        self.assertIn(b"Campanha A5", team)
+        self.assertIn(b"Campanha do Mentor 2", team)
+        self.assertNotIn(b"Campanha A1", team)
+        selected = supervisor.get("/acompanhamento?mentor=3").data
+        self.assertIn(b"data-missing-phones>0</strong>", selected)
+        self.assertIn(b"Campanha do Mentor 2", selected)
+        self.assertNotIn(b"Campanha A5", selected)
 
     def test_standard_followup_counts_for_team_but_not_goals(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])

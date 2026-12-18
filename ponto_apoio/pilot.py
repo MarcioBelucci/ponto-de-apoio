@@ -15,7 +15,7 @@ from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA
-from ponto_apoio.pilot_campaigns import SEND_STATUSES, assignment_campaign_history, register_pilot_campaigns
+from ponto_apoio.pilot_campaigns import SEND_STATUSES, assignment_campaign_history, list_campaigns, register_pilot_campaigns
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
@@ -373,7 +373,7 @@ def create_pilot(config=None, email_auth=None):
         flash("Acesso do mentor desativado.", "success")
         return redirect(url_for("portfolio"))
 
-    register_pilot_weekly(app, get_db)
+    register_pilot_weekly(app, get_db, list_campaigns)
     register_pilot_drops(app, get_db)
     register_pilot_board(app, get_db, current_week)
     register_pilot_students(app, get_db)

@@ -26,6 +26,14 @@
   accent-color: #087a70;
 }
 
+.pilot-goal .pilot-goal-students {
+  grid-column: 1 / -1;
+}
+
+.pilot-goal-students summary {
+  cursor: pointer;
+}
+
 .pilot-actions,
 .pilot-edit-goals {
   margin-top: 0.85rem;

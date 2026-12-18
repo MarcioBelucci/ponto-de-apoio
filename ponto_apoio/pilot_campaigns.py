@@ -87,6 +87,24 @@ def assignment_campaign_history(db, assignments):
     return history
 
 
+def list_campaigns(db, mentor_id, *, archived=False, status="", limit=None):
+    sql = """
+        SELECT c.id, c.title, c.status, m.name AS mentor, COUNT(r.assignment_id) AS total,
+               SUM(CASE WHEN r.status='sent' THEN 1 ELSE 0 END) AS sent
+        FROM pilot_campaigns c JOIN accounts m ON m.id=c.mentor_id
+        LEFT JOIN pilot_campaign_recipients r ON r.campaign_id=c.id
+        WHERE (? OR c.mentor_id=?) AND (c.archived_at IS NOT NULL)=?
+          AND (?='' OR c.status=?)
+        GROUP BY c.id, c.title, c.status, m.name
+        ORDER BY c.id DESC
+    """
+    params = (mentor_id is None, mentor_id, archived, status, status)
+    if limit is not None:
+        sql += " LIMIT ?"
+        params += (limit,)
+    return db.execute(sql, params).fetchall()
+
+
 def register_pilot_campaigns(app, get_db):
     @app.get("/outreaches")
     def pilot_campaigns():
@@ -95,16 +113,8 @@ def register_pilot_campaigns(app, get_db):
         if status not in CAMPAIGN_STATUSES:
             status = ""
         archived = request.args.get("view") == "archived"
-        campaigns = get_db().execute("""
-            SELECT c.id, c.title, c.status, m.name AS mentor, COUNT(r.assignment_id) AS total,
-                   SUM(CASE WHEN r.status='sent' THEN 1 ELSE 0 END) AS sent
-            FROM pilot_campaigns c JOIN accounts m ON m.id=c.mentor_id
-            LEFT JOIN pilot_campaign_recipients r ON r.campaign_id=c.id
-            WHERE (? OR c.mentor_id=?) AND (c.archived_at IS NOT NULL)=?
-              AND (?='' OR c.status=?)
-            GROUP BY c.id, c.title, c.status, m.name
-            ORDER BY c.id DESC
-        """, (g.account["role"] == "supervisor", g.account["id"], archived, status, status)).fetchall()
+        mentor_id = None if g.account["role"] == "supervisor" else g.account["id"]
+        campaigns = list_campaigns(get_db(), mentor_id, archived=archived, status=status)
         terms = normalize_search(search).split()
         filtered = [
             campaign for campaign in campaigns
