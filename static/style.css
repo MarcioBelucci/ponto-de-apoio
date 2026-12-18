@@ -252,6 +252,11 @@ summary:focus-visible {
   color: #842d2a;
 }
 
+.flash.warning {
+  background: #fff4d8;
+  color: #664600;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

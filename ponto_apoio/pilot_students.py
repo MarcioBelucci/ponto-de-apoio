@@ -7,6 +7,11 @@ from ponto_apoio.pilot_db import utc_timestamp
 from ponto_apoio.services.students import clean_phone, valid_student_email
 
 
+DUPLICATE_STUDENT_WARNING = (
+    "Já existe outro aluno ativo com esse nome. Confira se os cadastros são de pessoas diferentes."
+)
+
+
 def student_profile(values):
     fields = {
         "name": " ".join(values.get("name", "").split()),
@@ -61,18 +66,27 @@ def student_name_key(name):
     return " ".join(name.split()).casefold()
 
 
-def merge_candidates(db, source):
-    if source["merged_into"] or not source["ended_at"]:
-        return []
+def active_students_with_name(db, name, *, mentor_id=None):
+    """Busca nomes em atribuições ativas dentro do escopo informado."""
+    key = student_name_key(name)
     students = db.execute("""
         SELECT s.id, s.name, m.name AS mentor
         FROM demo_students s JOIN assignments a ON a.student_id=s.id AND a.ended_at IS NULL
         JOIN accounts m ON m.id=a.mentor_id
-        WHERE s.merged_into IS NULL
+        WHERE s.merged_into IS NULL AND (? OR a.mentor_id=?)
         ORDER BY LOWER(s.name), s.id
-    """).fetchall()
-    key = student_name_key(source["student"])
+    """, (mentor_id is None, mentor_id))
     return [row for row in students if student_name_key(row["name"]) == key]
+
+
+def has_duplicate_active_student(db, name, student_id, *, mentor_id=None):
+    return any(row["id"] != student_id for row in active_students_with_name(db, name, mentor_id=mentor_id))
+
+
+def merge_candidates(db, source):
+    if source["merged_into"] or not source["ended_at"]:
+        return []
+    return active_students_with_name(db, source["student"])
 
 
 def register_pilot_students(app, get_db):
@@ -109,7 +123,12 @@ def register_pilot_students(app, get_db):
             """, (*profile.values(), student_id)).rowcount
             if not changed:
                 abort(404)
+            duplicate = has_duplicate_active_student(
+                db, profile["name"], student_id, mentor_id=None if supervisor else g.account["id"],
+            )
         flash("Cadastro atualizado.", "success")
+        if duplicate:
+            flash(DUPLICATE_STUDENT_WARNING, "warning")
         return redirect(destination)
 
     @app.post("/alunos/<int:student_id>/arquivar")

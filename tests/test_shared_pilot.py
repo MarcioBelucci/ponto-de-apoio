@@ -249,6 +249,46 @@ class SharedPilotTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM demo_students").fetchone()[0], 2)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0], 2)
 
+    def test_manual_registration_warns_supervisor_of_duplicate_in_another_portfolio(self):
+        supervisor = self.enter(self.emails[0])
+        response = supervisor.post("/alunos", data={
+            "_csrf": csrf(supervisor.get("/")), "name": "  bRuNo   EXEMPLO  ", "mentor": 2,
+        }, follow_redirects=True)
+        self.assertEqual(response.request.path, "/alunos/3")
+        self.assertIn(b"Aluno cadastrado e atrib", response.data)
+        self.assertIn(b'<div class="flash warning"', response.data)
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db:
+            self.assertEqual(db.execute("SELECT name FROM demo_students WHERE id=3").fetchone(), ("bRuNo EXEMPLO",))
+            self.assertEqual(db.execute("SELECT mentor_id FROM assignments WHERE student_id=3").fetchone(), (2,))
+
+    def test_manual_edit_warns_only_about_other_active_students_in_visible_scope(self):
+        supervisor, first = (self.enter(email) for email in self.emails[:2])
+        chief_token = csrf(supervisor.get("/"))
+        mentor_token = csrf(first.get("/"))
+        endpoint = "/alunos/1/editar"
+        marker = b'<div class="flash warning"'
+        edit = {"_csrf": mentor_token, "assignment_id": 1, "name": "Ana Exemplo"}
+        self.assertNotIn(marker, first.post(endpoint, data=edit, follow_redirects=True).data)
+
+        edit["name"] = "bruno  EXEMPLO"
+        own = first.post(endpoint, data=edit, follow_redirects=True)
+        self.assertIn(b"Cadastro atualizado.", own.data)
+        self.assertNotIn(marker, own.data)
+        team = supervisor.post(endpoint, data={**edit, "_csrf": chief_token}, follow_redirects=True)
+        self.assertIn(marker, team.data)
+
+        self.assertEqual(supervisor.post("/alunos", data={
+            "_csrf": chief_token, "name": "Bruno Exemplo", "mentor": 2,
+        }).location, "/alunos/3")
+        duplicate = first.post(endpoint, data={**edit, "notes": "Observação atualizada"}, follow_redirects=True)
+        self.assertIn(marker, duplicate.data)
+        self.assertIn("Observação atualizada", duplicate.get_data(as_text=True))
+
+        self.assertEqual(supervisor.post("/alunos/3/arquivar", data={
+            "_csrf": chief_token, "assignment_id": 3,
+        }).status_code, 302)
+        self.assertNotIn(marker, first.post(endpoint, data=edit, follow_redirects=True).data)
+
     def test_student_badges_follow_active_assignment_and_weekly_colors(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         result = supervisor.post("/alunos", data={

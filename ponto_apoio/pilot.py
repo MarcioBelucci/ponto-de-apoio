@@ -20,7 +20,8 @@ from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
 from ponto_apoio.pilot_students import (
-    active_mentor, active_mentors, assign_student, insert_student, merge_candidates, register_pilot_students, student_profile,
+    DUPLICATE_STUDENT_WARNING, active_mentor, active_mentors, assign_student, has_duplicate_active_student,
+    insert_student, merge_candidates, register_pilot_students, student_profile,
 )
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
 from ponto_apoio.pilot_weekly import (
@@ -258,8 +259,11 @@ def create_pilot(config=None, email_auth=None):
                 flash("Selecione um mentor ativo para cadastrar o aluno.", "error")
                 return redirect(url_for("portfolio"))
             student_id = insert_student(db, profile, mentor)
+            duplicate = has_duplicate_active_student(db, profile["name"], student_id)
 
         flash("Aluno cadastrado e atribuído ao mentor.", "success")
+        if duplicate:
+            flash(DUPLICATE_STUDENT_WARNING, "warning")
         return redirect(url_for("student_details", student_id=student_id))
 
     @app.get("/alunos/<int:student_id>")
