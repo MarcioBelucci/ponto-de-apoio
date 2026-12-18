@@ -7,13 +7,13 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pilot-weekly.css') }}">
 </head>
-<body>
+<body{% block body_attributes %}{% endblock %}>
   <header class="site-header">
     <a class="brand" href="{{ url_for('pilot_weekly') }}">Ponto de Apoio <span>Piloto</span></a>
     {% if g.account %}
       <nav aria-label="Navegação do piloto">
         <a href="{{ url_for('portfolio') }}">Carteira</a>
-        <a href="{{ url_for('pilot_weekly') }}">{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
+        <a href="{{ url_for('pilot_weekly') }}"{% if request.endpoint == 'pilot_weekly' %} aria-current="page"{% endif %}>{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
         <a href="{{ url_for('pilot_campaigns') }}">Outreaches</a>
         <a href="{{ url_for('pilot_drops') }}">Drops</a>
       </nav>

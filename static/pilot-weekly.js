@@ -1,7 +1,5 @@
-const mentorPicker = document.querySelector('[data-mentor-picker]');
-
-if (mentorPicker) {
-    mentorPicker.addEventListener('change', () => mentorPicker.form.requestSubmit());
+for (const picker of document.querySelectorAll('[data-mentor-picker], [data-weekly-page-size]')) {
+    picker.addEventListener('change', () => picker.form.requestSubmit());
 }
 
 const progressPanel = document.querySelector('[data-goal-progress]');

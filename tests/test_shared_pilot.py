@@ -329,14 +329,14 @@ class SharedPilotTests(unittest.TestCase):
         weekly = first.get("/acompanhamento").get_data(as_text=True)
         for visible in (
             f'{badges}>PC</span>', f'{badges}>C&amp;D</span>', f'{badges}>Brasil</span>',
-            'data-tone="green" selected>RA', 'data-tone="yellow" selected>Significativa de Impacto',
-            'data-tone="lilac" selected>Padrão', '<option value="" selected>Select</option>',
+            'data-tone="green" selected title="RA">RA', 'data-tone="yellow" selected title="Significativa de Impacto">Impacto',
+            'data-tone="lilac" selected title="Padrão">Padrão', '<option value="" selected>Selecione</option>',
         ):
             self.assertIn(visible, weekly)
         report = supervisor.get("/acompanhamento?mentor=2").get_data(as_text=True)
-        self.assertIn('data-tone="green">RA</span>', report)
-        self.assertIn('data-tone="yellow">Significativa de Impacto</span>', report)
-        self.assertIn('data-tone="lilac">Padrão</span>', report)
+        self.assertIn('data-tone="green" title="RA">RA</span>', report)
+        self.assertIn('data-tone="yellow" title="Significativa de Impacto">Impacto</span>', report)
+        self.assertIn('data-tone="lilac" title="Padrão">Padrão</span>', report)
 
         supervisor_token = csrf(supervisor.get(student_page))
         supervisor.post(student_page + "/transferir", data={"_csrf": supervisor_token, "mentor": 3})
@@ -394,6 +394,54 @@ class SharedPilotTests(unittest.TestCase):
         detail = supervisor.get("/acompanhamento?mentor=3")
         self.assertIn(b"Ana Exemplo", detail.data)
         self.assertIn(b"Editar metas", detail.data)
+
+    def test_weekly_compact_table_keeps_page_size_and_filters_when_navigating(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        week = current_week().isoformat()
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
+            for number in range(1, 121):
+                student = db.execute(
+                    "INSERT INTO demo_students(name) VALUES (?)", (f"Fictício {number:03}",),
+                ).lastrowid
+                assignment = db.execute(
+                    "INSERT INTO assignments(student_id,mentor_id,started_at) VALUES (?,2,?)",
+                    (student, week + " 04:00:00"),
+                ).lastrowid
+                db.execute("""
+                    INSERT INTO pilot_weekly_outreach(assignment_id, week_start, outreach_type)
+                    VALUES (?,?, 'ra')
+                """, (assignment, week))
+        def page_for(client, **params):
+            return client.get("/acompanhamento", query_string={
+                "week": week, "q": "ficticio", "outreach": "ra", **params,
+            }).get_data(as_text=True)
+
+        default = page_for(mentor)
+        self.assertIn("1–20 de 120 alunos", default)
+        self.assertIn("<span>1 de 6</span>", default)
+        self.assertIn("1–20 de 120 alunos", page_for(mentor, page_size=1000))
+        second = page_for(mentor, page_size=50, page=2)
+        self.assertIn("51–100 de 120 alunos", second)
+        self.assertIn("<span>2 de 3</span>", second)
+        self.assertIn('<option value="50" selected>50 por página</option>', second)
+        for link in ("page=1", "page=3"):
+            self.assertRegex(second, rf'href="[^"]*q=ficticio[^"]*{link}[^"]*page_size=50[^"]*outreach=ra[^"]*"')
+        self.assertIn('name="q" value="ficticio"', second)
+        self.assertIn('name="outreach" value="ra"', second)
+        self.assertIn('name="page_size" value="50"', second)
+        self.assertIn('<th scope="col">DOC Inicial</th>', second)
+        self.assertIn('<th scope="col">DOC Signif.</th>', second)
+        self.assertIn('aria-label="DOC Final de Fictício 051"', second)
+        self.assertNotIn('aria-label="DOC Final de Fictício 050"', second)
+        selected = page_for(supervisor, mentor=2, page_size=50, page=3)
+        self.assertIn("101–120 de 120 alunos", selected)
+        self.assertNotIn("data-autosave", selected)
+        response = mentor.post("/acompanhamento/53", data={
+            "_csrf": csrf(mentor.get("/carteira")), "week": week, "field": "doc_final", "value": "1",
+            "q": "ficticio", "outreach": "ra", "page": 2, "page_size": 50,
+        }, follow_redirects=True)
+        self.assertIn(b"page_size=50", response.request.query_string)
+        self.assertIn("51–100 de 120 alunos", response.get_data(as_text=True))
 
     def test_goal_changes_apply_to_current_and_future_but_preserve_old_weeks(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
@@ -653,7 +701,7 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn("Editar link", page)
         self.assertIn('href="https://example.org/kb"', page)
         self.assertLess(page.index("Metas da semana"), page.index("Quadro de avisos"))
-        self.assertLess(page.index("Quadro de avisos"), page.index("Acompanhamento por aluno"))
+        self.assertLess(page.index("Acompanhamento por aluno"), page.index("Quadro de avisos"))
 
         earlier = mentor.get("/acompanhamento", query_string={"week": previous.isoformat()}).get_data(as_text=True)
         self.assertIn("Aviso anterior", earlier)

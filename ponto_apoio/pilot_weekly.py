@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS pilot_goal_targets (
 );
 """
 
+WEEKLY_PAGE_SIZES = (20, 50)
 GOALS = {0: ("Personalizados", 5), 2: ("Convites", 3), 3: ("Parabéns", 5)}
 OUTREACH_TYPES = {
     "weekly": "Outreach Semanal",
@@ -162,6 +163,9 @@ def register_pilot_weekly(app, get_db, list_campaigns):
         db = get_db()
         search = request.args.get("q", "").strip()
         filters = selected_filters(request.args)
+        page_size = request.args.get("page_size", type=int)
+        if page_size not in WEEKLY_PAGE_SIZES:
+            page_size = WEEKLY_PAGE_SIZES[0]
         mentors = list_mentors(db, week, current) if supervisor else []
         selected_mentor = request.args.get("mentor", type=int) if supervisor else g.account["id"]
         view_mentors = mentors
@@ -186,17 +190,20 @@ def register_pilot_weekly(app, get_db, list_campaigns):
         ]
 
         goals, students, total, page, pages = [], [], 0, 1, 1
+        student_count = 0
         if selected_mentor is not None:
             goals = next((row["goals"] for row in report if row["mentor"]["id"] == selected_mentor), [])
             if not goals:
                 goals, _ = mentor_goals(db, selected_mentor, week)
             terms = normalize_search(search).split()
+            assignments = list_assignments(db, selected_mentor, week)
+            student_count = len(assignments)
             rows = [
-                row for row in list_assignments(db, selected_mentor, week)
+                row for row in assignments
                 if matches_filters(row, filters)
                 and all(term in normalize_search(row["full_name"]) for term in terms)
             ]
-            students, total, page, pages = paginate(rows, request.args.get("page", type=int))
+            students, total, page, pages = paginate(rows, request.args.get("page", type=int), per_page=page_size)
 
         missing_phones = db.execute("""
             SELECT COUNT(*) AS total
@@ -212,7 +219,8 @@ def register_pilot_weekly(app, get_db, list_campaigns):
             show_students=selected_mentor is not None, search=search, filter_options=FILTER_OPTIONS, field_tones=FIELD_TONES,
             filters=filters, mentors=view_mentors, goals=goals, report=report, totals=totals,
             team_followups=sum(row["followups"] for row in report),
-            students=students, total=total, page=page, pages=pages,
+            students=students, student_count=student_count, total=total, page=page, pages=pages,
+            page_size=page_size, page_sizes=WEEKLY_PAGE_SIZES,
             notices=list_notices(db, week), kb_links=list_kb_links(db),
             missing_phones=missing_phones, recent_campaigns=list_campaigns(db, selected_mentor, limit=5),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
@@ -237,7 +245,7 @@ def register_pilot_weekly(app, get_db, list_campaigns):
         week = current_week()
         mentor = g.account["id"]
         destination = url_for("pilot_weekly", q=request.form.get("q"), page=request.form.get("page"),
-                              **selected_filters(request.form))
+                              page_size=request.form.get("page_size", type=int), **selected_filters(request.form))
 
         def result(message, status=200):
             if request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json":

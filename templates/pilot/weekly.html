@@ -1,16 +1,18 @@
 {% extends 'pilot/base.html' %}
 {% from 'pilot/student_badges.html' import student_badges %}
 {% block title %}{{ 'Resumo semanal' if supervisor else 'Acompanhamento semanal' }}{% endblock %}
+{% block body_attributes %} class="pilot-weekly-page"{% endblock %}
 {% block content %}
 {% macro week_url(date, page_number=None) -%}
   {{ url_for('pilot_weekly', week=date.isoformat(), mentor=selected_mentor, q=search or None,
-             page=page_number, **filters) }}
+             page=page_number, page_size=page_size, **filters) }}
 {%- endmacro %}
 {% macro save_field(field) %}
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="week" value="{{ week.isoformat() }}">
   <input type="hidden" name="field" value="{{ field }}">
   <input type="hidden" name="page" value="{{ page }}">
+  <input type="hidden" name="page_size" value="{{ page_size }}">
   <input type="hidden" name="q" value="{{ search }}">
   {% for name, value in filters.items() %}
     <input type="hidden" name="{{ name }}" value="{{ value }}">
@@ -29,10 +31,14 @@
     <p data-goal-empty="{{ goal.day }}"{% if goal.students %} hidden{% endif %}>Nenhum aluno registrado.</p>
   </details>
 {% endmacro %}
+{% if not supervisor %}<div class="pilot-weekly-top">{% endif %}
 <div class="page-heading">
   <div>
     <h1>{{ 'Resumo semanal' if supervisor else 'Acompanhamento' }}</h1>
-    <p>{{ 'Visão da supervisora' if supervisor else 'Minha carteira' }} · Semana de {{ week.strftime('%d/%m/%Y') }}</p>
+    <p>
+      {{ 'Visão da supervisora' if supervisor else g.account.name }} · Semana de {{ week.strftime('%d/%m/%Y') }}
+      {% if not supervisor %} · <strong class="pilot-weekly-count">{{ student_count }} {{ 'aluno' if student_count == 1 else 'alunos' }}</strong>{% endif %}
+    </p>
   </div>
   <nav aria-label="Semanas">
     {% if previous_week %}<a class="button small" href="{{ week_url(previous_week) }}">Semana anterior</a>{% endif %}
@@ -77,6 +83,7 @@
   </div>
   <form method="get" action="{{ url_for('pilot_weekly') }}">
     <input type="hidden" name="week" value="{{ week.isoformat() }}">
+    <input type="hidden" name="page_size" value="{{ page_size }}">
     <label>Ver acompanhamento por mentor
       <select name="mentor" data-mentor-picker>
         <option value="">Equipe inteira</option>
@@ -90,7 +97,7 @@
 {% endif %}
 
 {% if show_students %}
-<section class="panel" aria-labelledby="pilot-goals"
+<section class="panel pilot-weekly-goals" aria-labelledby="pilot-goals"
   {% if not supervisor and week == current %}data-goal-progress="{{ url_for('pilot_goal_progress', week=week.isoformat()) }}"{% endif %}>
   <h2 id="pilot-goals">Metas da semana</h2>
   <div class="pilot-goal-grid">
@@ -119,6 +126,145 @@
       </form>
     </details>
   {% endif %}
+</section>
+{% endif %}
+
+{% if not supervisor %}</div>{% endif %}
+
+{% if show_students %}
+<section class="panel pilot-weekly-workspace" aria-labelledby="pilot-weekly-list">
+  <h2 id="pilot-weekly-list" class="sr-only">Acompanhamento por aluno</h2>
+  <div class="pilot-weekly-controls">
+    <form method="get" action="{{ url_for('pilot_weekly') }}">
+      <input type="hidden" name="week" value="{{ week.isoformat() }}">
+      <input type="hidden" name="page_size" value="{{ page_size }}">
+      {% if selected_mentor %}<input type="hidden" name="mentor" value="{{ selected_mentor }}">{% endif %}
+      <div class="pilot-weekly-filters">
+        <label><span class="sr-only">Buscar aluno</span><input type="search" name="q" value="{{ search }}" placeholder="Buscar aluno"></label>
+        {% for name, (label, _, options) in filter_options.items() %}
+          <label><span class="sr-only">{{ label }}</span>
+            <select name="{{ name }}">
+              <option value="">{{ {'outreach': 'Outreach', 'documentation_pending': 'DOC pendente'}.get(name, label) }}</option>
+              {% for value, text in options.items() %}
+                <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ text }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endfor %}
+        <button class="button small" type="submit">Aplicar</button>
+        <a class="pilot-weekly-clear" href="{{ url_for('pilot_weekly', week=week.isoformat(), mentor=selected_mentor, q=search or None, page_size=page_size) }}">Limpar filtros</a>
+      </div>
+    </form>
+    {% set pending = filters.get('documentation_pending') %}
+    <div class="pilot-actions">
+      {% for label, query in (
+        ('Sem outreach registrado', {'outreach': 'none'}),
+        ('Não respondeu', {'response': 'unanswered'}),
+        ('Com follow-up', {'follow_up': 'any'})
+      ) %}
+        <a class="button small" href="{{ url_for('pilot_weekly', week=week.isoformat(), mentor=selected_mentor,
+                 q=search or None, page_size=page_size, documentation_pending=pending, **query) }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% if students %}
+    {% set short_labels = {
+      'outreach_type': {'weekly': 'Semanal', 'personalized': 'Personalizado'},
+      'response_status': {'impactful': 'Impacto', 'moderate': 'Moderada'},
+      'follow_up_day': {0: 'Personalizado', 2: 'Convite', 3: 'Parabéns'}
+    } %}
+    <div class="pilot-weekly-viewport" tabindex="0" role="region" aria-label="Tabela de acompanhamento com rolagem">
+      <table class="pilot-weekly-table">
+        <colgroup>
+          <col class="pilot-weekly-name-col">
+          <col><col><col>
+          <col class="pilot-weekly-doc-col" span="3">
+        </colgroup>
+        <thead><tr>
+          {% for label in ('Aluno', 'Outreach', 'Status da conversa', 'Follow-up', 'DOC Inicial', 'DOC Signif.', 'DOC Final') %}
+            <th scope="col">{{ label }}</th>
+          {% endfor %}
+        </tr></thead>
+        <tbody>
+          {% for student in students %}
+            {% set editable = not supervisor and week == current and not student.ended_at %}
+            <tr>
+              <th scope="row">
+                <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.full_name }}</a>
+                {% if supervisor or not student.ended_at %}{{ student_badges(student) }}{% endif %}
+                {% if student.ended_at %}<small>Histórico em leitura</small>{% endif %}
+              </th>
+              {% for field, label, options in (
+                ('outreach_type', 'Outreach principal', outreach_types),
+                ('response_status', 'Status da conversa', response_statuses),
+                ('follow_up_day', 'Follow-up', follow_up_types)
+              ) %}
+                {% set tones = field_tones[field] %}
+                {% set choices = short_labels[field] %}
+                <td>
+                  {% if editable %}
+                    <form method="post" data-autosave action="{{ url_for('pilot_update_weekly', assignment_id=student.id) }}">
+                      {{ save_field(field) }}
+                      <select name="value" class="pilot-choice" aria-label="{{ label }} de {{ student.full_name }}">
+                        <option value=""{% if student[field] is none %} selected{% endif %}>Selecione</option>
+                        {% for value, text in options.items() %}
+                          <option value="{{ value }}" data-tone="{{ tones[value] }}"{% if student[field] == value %} selected{% endif %} title="{{ text }}">{{ choices.get(value, text) }}</option>
+                        {% endfor %}
+                      </select>
+                      <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
+                    </form>
+                  {% elif student[field] is not none %}
+                    <span class="pilot-choice" data-tone="{{ tones[student[field]] }}" title="{{ options[student[field]] }}">{{ choices.get(student[field], options[student[field]]) }}</span>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+              {% endfor %}
+              {% for field, label in documentation_fields.items() %}
+                <td class="pilot-weekly-doc">
+                  {% if editable %}
+                    <form method="post" data-autosave action="{{ url_for('pilot_update_weekly', assignment_id=student.id) }}">
+                      {{ save_field(field) }}
+                      <input type="checkbox" name="value" value="1" aria-label="{{ label }} de {{ student.full_name }}"{% if student[field] %} checked{% endif %}>
+                      <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
+                    </form>
+                  {% elif student[field] %}
+                    <span class="pilot-weekly-doc-mark" aria-hidden="true">✓</span><span class="sr-only">Feita</span>
+                  {% else %}
+                    <span aria-hidden="true">—</span><span class="sr-only">Pendente</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>Nenhum aluno corresponde à seleção nesta semana.</p>
+  {% endif %}
+  <div class="pilot-weekly-footer">
+    {% if total %}<p>{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + students|length }} de {{ total }} alunos</p>{% endif %}
+    <form method="get" action="{{ url_for('pilot_weekly') }}">
+      <input type="hidden" name="week" value="{{ week.isoformat() }}">
+      {% if selected_mentor %}<input type="hidden" name="mentor" value="{{ selected_mentor }}">{% endif %}
+      {% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}
+      {% for name, value in filters.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <label><span class="sr-only">Alunos por página</span>
+        <select name="page_size" data-weekly-page-size>
+          {% for size in page_sizes %}<option value="{{ size }}"{% if page_size == size %} selected{% endif %}>{{ size }} por página</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button class="button small">Aplicar tamanho</button></noscript>
+    </form>
+    {% if total %}
+      <nav aria-label="Páginas de alunos">
+        {% if page > 1 %}<a class="button small" aria-label="Página anterior" href="{{ week_url(week, page-1) }}">‹</a>{% endif %}
+        <span>{{ page }} de {{ pages }}</span>
+        {% if page < pages %}<a class="button small" aria-label="Próxima página" href="{{ week_url(week, page+1) }}">›</a>{% endif %}
+      </nav>
+    {% endif %}
+  </div>
 </section>
 {% endif %}
 
@@ -157,117 +303,6 @@
   {% endif %}
 </section>
 
-{% if show_students %}
-<section class="panel" aria-labelledby="pilot-weekly-list">
-  <h2 id="pilot-weekly-list">Acompanhamento por aluno</h2>
-  <form method="get" action="{{ url_for('pilot_weekly') }}">
-    <input type="hidden" name="week" value="{{ week.isoformat() }}">
-    {% if selected_mentor %}<input type="hidden" name="mentor" value="{{ selected_mentor }}">{% endif %}
-    <div class="pilot-filter-grid">
-      <label>Buscar aluno<input type="search" name="q" value="{{ search }}"></label>
-      {% for name, (label, _, options) in filter_options.items() %}
-        <label>{{ label }}
-          <select name="{{ name }}">
-            <option value="">Todos</option>
-            {% for value, text in options.items() %}
-              <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ text }}</option>
-            {% endfor %}
-          </select>
-        </label>
-      {% endfor %}
-    </div>
-    <div class="pilot-actions">
-      <button class="button primary" type="submit">Aplicar filtros</button>
-      <a class="button" href="{{ url_for('pilot_weekly', week=week.isoformat(), mentor=selected_mentor, q=search or None) }}">Limpar filtros</a>
-    </div>
-  </form>
-  {% set pending = filters.get('documentation_pending') %}
-  <div class="pilot-actions">
-    {% for label, query in (
-      ('Sem outreach registrado', {'outreach': 'none'}),
-      ('Não respondeu', {'response': 'unanswered'}),
-      ('Com follow-up', {'follow_up': 'any'})
-    ) %}
-      <a class="button small" href="{{ url_for('pilot_weekly', week=week.isoformat(), mentor=selected_mentor,
-               q=search or None, documentation_pending=pending, **query) }}">{{ label }}</a>
-    {% endfor %}
-  </div>
-  {% if students %}
-    <p>{{ total }} registro(s)</p>
-    <table class="recipient-table" role="table">
-      <thead role="rowgroup"><tr role="row">
-        {% for label in ('Aluno', 'Outreach principal', 'Status da conversa', 'Follow-up', 'Documentação') %}
-          <th scope="col" role="columnheader">{{ label }}</th>
-        {% endfor %}
-      </tr></thead>
-      <tbody role="rowgroup">
-        {% for student in students %}
-          {% set editable = not supervisor and week == current and not student.ended_at %}
-          <tr role="row">
-            <td role="cell">
-              <span class="recipient-label" aria-hidden="true">Aluno</span>
-              <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.full_name }}</a>
-              {% if supervisor or not student.ended_at %}{{ student_badges(student) }}{% endif %}
-              {% if student.ended_at %}<br><small>Histórico em leitura</small>{% endif %}
-            </td>
-            {% for field, label, options in (
-              ('outreach_type', 'Outreach principal', outreach_types),
-              ('response_status', 'Status da conversa', response_statuses),
-              ('follow_up_day', 'Follow-up', follow_up_types)
-            ) %}
-              {% set tones = field_tones[field] %}
-              <td role="cell">
-                <span class="recipient-label" aria-hidden="true">{{ label }}</span>
-                {% if editable %}
-                  <form method="post" data-autosave action="{{ url_for('pilot_update_weekly', assignment_id=student.id) }}">
-                    {{ save_field(field) }}
-                    <select name="value" class="pilot-choice" aria-label="{{ label }} de {{ student.full_name }}">
-                      <option value=""{% if student[field] is none %} selected{% endif %}>Select</option>
-                      {% for value, text in options.items() %}
-                        <option value="{{ value }}" data-tone="{{ tones[value] }}"{% if student[field] == value %} selected{% endif %}>{{ text }}</option>
-                      {% endfor %}
-                    </select>
-                    <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
-                  </form>
-                {% else %}
-                  {% if student[field] is not none %}
-                    <span class="pilot-choice" data-tone="{{ tones[student[field]] }}">{{ options[student[field]] }}</span>
-                  {% else %}
-                    Select
-                  {% endif %}
-                {% endif %}
-              </td>
-            {% endfor %}
-            <td role="cell" class="weekly-documentation">
-              <span class="recipient-label" aria-hidden="true">Documentação</span>
-              {% for field, label in documentation_fields.items() %}
-                {% if editable %}
-                  <form method="post" data-autosave action="{{ url_for('pilot_update_weekly', assignment_id=student.id) }}">
-                    {{ save_field(field) }}
-                    <label><input type="checkbox" name="value" value="1" aria-label="{{ label }} de {{ student.full_name }}"{% if student[field] %} checked{% endif %}>{{ label }}</label>
-                    <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
-                  </form>
-                {% else %}
-                  <div>{{ label }} · {{ 'Feita' if student[field] else 'Pendente' }}</div>
-                {% endif %}
-              {% endfor %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% if pages > 1 %}
-      <nav aria-label="Páginas de alunos">
-        {% if page > 1 %}<a class="button small" href="{{ week_url(week, page-1) }}">Anterior</a>{% endif %}
-        <span>Página {{ page }} de {{ pages }}</span>
-        {% if page < pages %}<a class="button small" href="{{ week_url(week, page+1) }}">Próxima</a>{% endif %}
-      </nav>
-    {% endif %}
-  {% else %}
-    <p>Nenhum aluno corresponde à seleção nesta semana.</p>
-  {% endif %}
-</section>
-{% endif %}
 <script src="{{ url_for('static', filename='weekly-outreach.js') }}" defer></script>
 <script src="{{ url_for('static', filename='pilot-weekly.js') }}" defer></script>
 {% endblock %}
