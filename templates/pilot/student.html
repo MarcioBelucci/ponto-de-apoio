@@ -8,7 +8,8 @@
       <h1>{{ assignments[0].student }}</h1>
       {% if supervisor or not assignments[0].ended_at %}{{ student_badges(assignments[0]) }}{% endif %}
     </div>
-    <a class="button" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
+    <a class="button" href="{{ url_for('portfolio', view='history' if request.args.get('view') == 'history' else None,
+                                     q=request.args.get('q') or None, page=(request.args.get('page') | int) or None) }}">Voltar à carteira</a>
   </div>
   {% set student = assignments[0] %}
   {% if supervisor and not student.merged_into %}

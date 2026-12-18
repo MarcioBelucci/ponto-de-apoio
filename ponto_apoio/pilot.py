@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
+from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA, register_pilot_campaigns
@@ -24,6 +25,7 @@ from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
 from ponto_apoio.pilot_weekly import (
     FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, current_week, register_pilot_weekly,
 )
+from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS
 
 
@@ -210,18 +212,29 @@ def create_pilot(config=None, email_auth=None):
     def portfolio():
         db = get_db()
         supervisor = g.account["role"] == "supervisor"
-        students = db.execute("""
-            SELECT s.id, s.name, s.country, s.is_pc, s.is_cd,
-                   MAX(CASE WHEN a.ended_at IS NULL THEN 1 ELSE 0 END) AS active
+        history = request.args.get("view") == "history"
+        search = request.args.get("q", "").strip()
+        terms = normalize_search(search).split()
+        visible_students = db.execute("""
+            SELECT s.id, s.name, s.country, s.is_pc, s.is_cd
             FROM demo_students s JOIN assignments a ON s.id=a.student_id
             WHERE ? OR a.mentor_id=?
             GROUP BY s.id, s.name, s.country, s.is_pc, s.is_cd
-            ORDER BY active DESC, s.name
-        """, (supervisor, g.account["id"])).fetchall()
+            HAVING MAX(CASE WHEN a.ended_at IS NULL THEN 1 ELSE 0 END)=?
+            ORDER BY LOWER(s.name), s.name, s.id
+        """, (supervisor, g.account["id"], 0 if history else 1)).fetchall()
+        filtered = [
+            student for student in visible_students
+            if all(term in normalize_search(student["name"]) for term in terms)
+        ]
+        students, total, page, pages = paginate(filtered, request.args.get("page", type=int))
         mentors = db.execute(
             "SELECT id, name, email, enabled FROM accounts WHERE role='mentor' ORDER BY name"
         ).fetchall() if supervisor else []
-        return render_template("pilot/portfolio.html", students=students, mentors=mentors, supervisor=supervisor)
+        return render_template(
+            "pilot/portfolio.html", students=students, mentors=mentors, supervisor=supervisor,
+            history=history, search=search, total=total, page=page, pages=pages,
+        )
 
     @app.post("/alunos")
     def register_student():

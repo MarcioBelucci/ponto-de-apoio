@@ -9,18 +9,45 @@
   </div>
   <section class="panel" aria-labelledby="students-title">
     <h2 id="students-title">{{ 'Alunos da equipe' if supervisor else 'Minha carteira' }}</h2>
+    {% set view = 'history' if history else None %}
+    <nav class="pilot-actions" aria-label="Situação da carteira">
+      <a class="button{{ '' if history else ' primary' }}" href="{{ url_for('portfolio', q=search or None) }}"{% if not history %} aria-current="page"{% endif %}>Alunos ativos</a>
+      <a class="button{{ ' primary' if history else '' }}" href="{{ url_for('portfolio', view='history', q=search or None) }}"{% if history %} aria-current="page"{% endif %}>Histórico</a>
+    </nav>
+    <form method="get" action="{{ url_for('portfolio') }}">
+      {% if history %}<input type="hidden" name="view" value="history">{% endif %}
+      <p><label for="portfolio-search">Buscar aluno por nome</label>
+        <input type="search" id="portfolio-search" name="q" value="{{ search }}"></p>
+      <div class="pilot-actions">
+        <button class="button" type="submit">Buscar</button>
+        {% if search %}<a class="button" href="{{ url_for('portfolio', view=view) }}">Limpar busca</a>{% endif %}
+      </div>
+    </form>
     {% if students %}
+      <p>Exibindo {{ students|length }} de {{ total }} aluno(s).</p>
       <ul>
         {% for student in students %}
           <li>
-            <a href="{{ url_for('student_details', student_id=student.id) }}">{{ student.name }}</a>
-            {% if not student.active %}<small> · Histórico em leitura</small>{% endif %}
-            {% if supervisor or student.active %}{{ student_badges(student) }}{% endif %}
+            <a href="{{ url_for('student_details', student_id=student.id, view=view, q=search or None,
+                                 page=page if page > 1 else None) }}">{{ student.name }}</a>
+            {% if history and not supervisor %}<small> · Histórico em leitura</small>{% endif %}
+            {% if supervisor or not history %}{{ student_badges(student) }}{% endif %}
           </li>
         {% endfor %}
       </ul>
+      {% if pages > 1 %}
+        <nav aria-label="Páginas da carteira">
+          {% if page > 1 %}<a class="button small" href="{{ url_for('portfolio', view=view, q=search or None, page=page-1) }}">Anterior</a>{% endif %}
+          <span>Página {{ page }} de {{ pages }}</span>
+          {% if page < pages %}<a class="button small" href="{{ url_for('portfolio', view=view, q=search or None, page=page+1) }}">Próxima</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% elif search %}
+      <p>Nenhum aluno encontrado para esta busca.</p>
+    {% elif history %}
+      <p>Nenhum aluno no histórico.</p>
     {% else %}
-      <p>Nenhum aluno atribuído.</p>
+      <p>Nenhum aluno atribuído no momento.</p>
     {% endif %}
   </section>
   {% if supervisor %}

@@ -85,6 +85,12 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(supervisor.post(endpoint, data={
             "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
         }).status_code, 302)
+        self.assertNotIn(b"Ana Exemplo", mentor_one.get("/").data)
+        self.assertIn(b"Ana Exemplo", mentor_one.get("/?view=history").data)
+        self.assertIn(b"Ana Exemplo", mentor_two.get("/").data)
+        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/?view=history").data)
+        self.assertIn(b"Ana Exemplo", supervisor.get("/").data)
+        self.assertNotIn(b"Ana Exemplo", supervisor.get("/?view=history").data)
         old = mentor_one.get("/alunos/1").get_data(as_text=True)
         new = mentor_two.get("/alunos/1").get_data(as_text=True)
         overview = supervisor.get("/alunos/1").get_data(as_text=True)
@@ -95,6 +101,40 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn("Follow-up fictício", new)
         self.assertIn("Follow-up fictício", overview)
         self.assertIn("Mentor 2", overview)
+
+    def test_portfolio_search_and_pagination_only_count_visible_students(self):
+        supervisor, mentor = (self.enter(email) for email in self.emails[:2])
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
+            for number in range(1, 22):
+                for category, ended_at in (("A", None), ("H", "2026-01-05 12:00:00")):
+                    student_id = db.execute(
+                        "INSERT INTO demo_students(name) VALUES (?)", (f"Ágata {category}{number:02}",),
+                    ).lastrowid
+                    db.execute("INSERT INTO assignments(student_id, mentor_id, ended_at) VALUES (?, 2, ?)",
+                               (student_id, ended_at))
+            student_id = db.execute("INSERT INTO demo_students(name) VALUES ('Ágata Reservada')").lastrowid
+            db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, 3)", (student_id,))
+
+        active = mentor.get("/?q=AGATA").get_data(as_text=True)
+        self.assertIn("Exibindo 20 de 21 aluno(s).", active)
+        self.assertIn("Ágata A20", active)
+        self.assertNotIn("Ágata A21", active)
+        self.assertNotIn("Ágata H01", active)
+        self.assertIn('href="/?q=AGATA&amp;page=2">Próxima', active)
+        self.assertNotIn("Ágata Reservada", mentor.get("/?q=AGATA&page=2").get_data(as_text=True))
+        self.assertIn("Ágata Reservada", supervisor.get("/?q=AGATA&page=2").get_data(as_text=True))
+
+        history = mentor.get("/?view=history&q=agata&page=99").get_data(as_text=True)
+        self.assertIn("Exibindo 1 de 21 aluno(s).", history)
+        self.assertIn("Página 2 de 2", history)
+        self.assertNotIn("Ágata H20", history)
+        self.assertNotIn("Ágata A21", history)
+        link = re.search(r'href="([^"]+)">Ágata H21</a>', history)[1].replace("&amp;", "&")
+        detail = mentor.get(link).get_data(as_text=True)
+        self.assertIn('href="/?view=history&amp;q=agata&amp;page=2">Voltar à carteira', detail)
+        self.assertNotIn("Editar dados do aluno", detail)
+        self.assertIn("Somente leitura", detail)
+        self.assertIn("Nenhum aluno encontrado", mentor.get("/?q=agata+reservada").get_data(as_text=True))
 
     def test_mentor_edits_only_current_student_profile(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
@@ -364,7 +404,11 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"Financeiro", supervisor.get("/drops").data)
         self.assertNotIn(b"Ana Exemplo", mentor_one.get("/drops").data)
 
-        self.assertIn(b"Hist", mentor_two.get("/").data)
+        self.assertNotIn(b"Ana Exemplo", mentor_two.get("/").data)
+        self.assertNotIn(b"Ana Exemplo", supervisor.get("/").data)
+        self.assertIn(b"Ana Exemplo", mentor_two.get("/?view=history").data)
+        self.assertIn(b"Ana Exemplo", mentor_one.get("/?view=history").data)
+        self.assertEqual(supervisor.get("/?view=history").data.count(b">Ana Exemplo</a>"), 1)
         self.assertIn(b"data-team-followups>2</td>", supervisor.get("/acompanhamento").data)
         self.assertEqual(mentor_one.get("/acompanhamento/metas").json["goals"][0]["completed"], 1)
         self.assertEqual(mentor_two.get("/acompanhamento/metas").json["goals"][1]["completed"], 1)
