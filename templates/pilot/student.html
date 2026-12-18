@@ -88,6 +88,44 @@
       {% endfor %}
     </ul>
   </section>
+  <section class="panel" aria-labelledby="outreach-history-title">
+    <h2 id="outreach-history-title">Histórico de Outreaches</h2>
+    {% if campaign_history %}
+      <div class="pilot-table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Campanha</th>
+              {% if supervisor %}<th scope="col">Mentor</th>{% endif %}
+              <th scope="col">Situação</th>
+              <th scope="col">Último envio registrado (Brasília)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for entry in campaign_history %}
+              <tr>
+                <th scope="row">
+                  <a href="{{ url_for('pilot_campaign_detail', campaign_id=entry.campaign_id) }}">{{ entry.title }}</a>
+                  {% if entry.ended_at %}<br><small>Atribuição encerrada</small>{% endif %}
+                </th>
+                {% if supervisor %}<td>{{ entry.mentor }}</td>{% endif %}
+                <td><span class="badge {{ entry.status }}">{{ send_statuses[entry.status] }}</span></td>
+                <td>
+                  {% if entry.sent_at %}
+                    <time datetime="{{ entry.sent_at.isoformat() }}">{{ entry.sent_at.strftime('%d/%m/%Y às %H:%M') }}</time>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>Nenhum outreach registrado para este aluno.</p>
+    {% endif %}
+  </section>
   {% if supervisor and student.merged_into %}
     <p><a class="button" href="{{ url_for('student_details', student_id=student.merged_into) }}">Abrir cadastro principal</a></p>
   {% endif %}

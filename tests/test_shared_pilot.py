@@ -569,6 +569,9 @@ class SharedPilotTests(unittest.TestCase):
         }).status_code, 302)
         self.assertIn(b"12025550101", first.get("/alunos/3").data)
         self.assertEqual(self.save_weekly(first, 3, "doc_final", "1").status_code, 200)
+        self.assertEqual(first.post("/outreaches/novo", data={
+            "_csrf": csrf(first.get("/")), "title": "Campanha do cadastro conciliado", "message_template": "Olá, {nome}!",
+        }).status_code, 302)
         self.assertEqual(supervisor.post("/alunos/3/arquivar", data={**data, "assignment_id": 3}).status_code, 302)
         self.assertNotIn(b"12025550101", first.get("/alunos/3").data)
         self.assertIn(b"DOC Final feita", first.get("/alunos/3").data)
@@ -586,6 +589,9 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"DOC Final feita", first.get("/alunos/3").data)
         self.assertIn(b"12025550101", second.get("/alunos/4").data)
         self.assertNotIn(b"Reativar aluno", supervisor.get("/alunos/3").data)
+        self.assertIn(b"Campanha do cadastro conciliado", supervisor.get("/alunos/4").data)
+        self.assertIn(b"Campanha do cadastro conciliado", first.get("/alunos/3").data)
+        self.assertNotIn(b"Campanha do cadastro conciliado", second.get("/alunos/4").data)
 
     def test_csv_import_reviews_assignments_and_rejects_replay(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
@@ -693,6 +699,50 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn("12025550100", after_transfer)
         self.assertEqual(first.post(recipient, data={**send, "_csrf": first_token}).status_code, 404)
         self.assertNotIn(b"Ana Exemplo", second.get("/acompanhamento?outreach=ra").data)
+
+    def test_student_campaign_history_preserves_assignments_and_send_dates(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        supervisor_token = csrf(supervisor.get("/"))
+        first_token = csrf(first.get("/"))
+        second_token = csrf(second.get("/"))
+        self.assertIn(b"Nenhum outreach registrado para este aluno.", first.get("/alunos/1").data)
+
+        first.post("/outreaches/novo", data={
+            "_csrf": first_token, "title": "Campanha Primeira", "message_template": "Olá, {nome}!",
+        })
+        with patch("ponto_apoio.pilot_campaigns.utc_timestamp", return_value="2026-01-06 01:30:00"):
+            result = first.post("/outreaches/1/destinatarios/1", data={
+                "_csrf": first_token, "week": current_week().isoformat(),
+                "outreach_type": "ra", "send_status": "sent",
+            })
+        self.assertEqual(result.status_code, 302)
+        recipient = 'href="/outreaches/1">Campanha Primeira</a>'
+        sent_date = 'datetime="2026-01-05T22:30:00-03:00">05/01/2026 às 22:30'
+        first_view = first.get("/alunos/1").get_data(as_text=True)
+        self.assertIn(recipient, first_view)
+        self.assertIn('class="badge sent">Enviado', first_view)
+        self.assertIn(sent_date, first_view)
+
+        first.post("/outreaches/1/situacao", data={"_csrf": first_token, "status": "closed"})
+        supervisor.post("/alunos/1/transferir", data={"_csrf": supervisor_token, "mentor": 3})
+        second.post("/outreaches/novo", data={
+            "_csrf": second_token, "title": "Campanha Segunda", "message_template": "Olá, {nome}!",
+        })
+        previous = first.get("/alunos/1").get_data(as_text=True)
+        current = second.get("/alunos/1").get_data(as_text=True)
+        overview = supervisor.get("/alunos/1").get_data(as_text=True)
+        self.assertIn(recipient, previous)
+        self.assertIn("Atribuição encerrada", previous)
+        self.assertIn(sent_date, previous)
+        self.assertNotIn("Campanha Segunda", previous)
+        self.assertNotIn("Campanha Primeira", current)
+        self.assertIn('href="/outreaches/2">Campanha Segunda</a>', current)
+        self.assertIn('class="badge pending">Pendente', current)
+        self.assertNotIn("<time", current)
+        self.assertIn("Campanha Primeira", overview)
+        self.assertIn("Campanha Segunda", overview)
+        self.assertIn(sent_date, overview)
+        self.assertNotIn(b"Campanha Primeira", supervisor.get("/alunos/2").data)
 
     def test_open_campaign_adds_new_assignments_and_closed_campaign_retains_history(self):
         supervisor, first = (self.enter(email) for email in self.emails[:2])

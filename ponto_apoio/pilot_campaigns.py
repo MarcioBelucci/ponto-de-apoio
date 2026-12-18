@@ -1,12 +1,13 @@
 """Outreaches por mentor e abertura manual de conversas no WhatsApp."""
 
+from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_db import utc_timestamp
-from ponto_apoio.pilot_weekly import OUTREACH_TYPES, current_week, save_weekly_field
+from ponto_apoio.pilot_weekly import BRASILIA, OUTREACH_TYPES, current_week, save_weekly_field
 from ponto_apoio.services.students import first_name, normalize_search
 
 
@@ -60,6 +61,28 @@ def campaign_for(db, campaign_id, owner_required=False):
     if not campaign:
         abort(404)
     return campaign
+
+
+def assignment_campaign_history(db, assignments):
+    """Lista campanhas das atribuições já autorizadas na ficha do aluno."""
+    assignment_ids = tuple(assignment["id"] for assignment in assignments)
+    placeholders = ", ".join("?" for _ in assignment_ids)
+    rows = db.execute(f"""
+        SELECT c.id AS campaign_id, c.title, m.name AS mentor, r.status, r.sent_at, a.ended_at
+        FROM pilot_campaign_recipients r
+        JOIN assignments a ON a.id=r.assignment_id
+        JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
+        JOIN accounts m ON m.id=a.mentor_id
+        WHERE r.assignment_id IN ({placeholders})
+        ORDER BY c.created_at DESC, c.id DESC, a.id DESC
+    """, assignment_ids)
+    history = []
+    for row in rows:
+        entry = dict(row)
+        if entry["sent_at"]:
+            entry["sent_at"] = datetime.fromisoformat(entry["sent_at"]).replace(tzinfo=timezone.utc).astimezone(BRASILIA)
+        history.append(entry)
+    return history
 
 
 def register_pilot_campaigns(app, get_db):

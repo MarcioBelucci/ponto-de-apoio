@@ -14,7 +14,8 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
-from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA, register_pilot_campaigns
+from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA
+from ponto_apoio.pilot_campaigns import SEND_STATUSES, assignment_campaign_history, register_pilot_campaigns
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
@@ -285,6 +286,7 @@ def create_pilot(config=None, email_auth=None):
             "pilot/student.html", student_id=student_id, assignments=assignments,
             supervisor=supervisor, mentors=mentors, duplicates=duplicates,
             weekly_history=assignment_history(db, assignments),
+            campaign_history=assignment_campaign_history(db, assignments), send_statuses=SEND_STATUSES,
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
