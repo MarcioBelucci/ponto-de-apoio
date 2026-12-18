@@ -8,15 +8,26 @@
   <div class="page-heading">
     <div>
       <h1>{{ campaign.title }}</h1>
-      <p>{{ campaign.mentor }} · {{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</p>
+      <p>{{ campaign.mentor }} · {{ 'Arquivado' if campaign.archived_at else campaign_statuses[campaign.status] }}</p>
     </div>
     <div class="pilot-actions">
-      <a class="button" href="{{ url_for('pilot_campaigns') }}">Voltar aos outreaches</a>
+      <a class="button" href="{{ url_for('pilot_campaigns', view='archived' if campaign.archived_at else None) }}">{{ 'Voltar aos arquivados' if campaign.archived_at else 'Voltar aos outreaches' }}</a>
       {% if g.account.role == 'mentor' %}
-        <form method="post" action="{{ url_for('pilot_campaign_status', campaign_id=campaign.id) }}">
-          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-          <button class="button" type="submit" name="status" value="{{ 'closed' if editable else 'open' }}">{{ 'Encerrar outreach' if editable else 'Reabrir outreach' }}</button>
-        </form>
+        {% if campaign.archived_at %}
+          <form method="post" action="{{ url_for('pilot_restore_campaign', campaign_id=campaign.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button primary" type="submit">Recuperar outreach</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ url_for('pilot_campaign_status', campaign_id=campaign.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button" type="submit" name="status" value="{{ 'closed' if editable else 'open' }}">{{ 'Encerrar outreach' if editable else 'Reabrir outreach' }}</button>
+          </form>
+          <form method="post" action="{{ url_for('pilot_archive_campaign', campaign_id=campaign.id) }}" onsubmit="return confirm('Arquivar este outreach? O histórico será preservado.');">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button danger" type="submit">Arquivar outreach</button>
+          </form>
+        {% endif %}
       {% endif %}
     </div>
   </div>

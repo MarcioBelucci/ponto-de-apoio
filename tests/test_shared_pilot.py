@@ -771,6 +771,100 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn(b"Davi Exemplo", filtered)
         self.assertNotIn(b"Marcar enviado", filtered)
 
+    def test_campaign_list_combines_title_status_archive_and_pagination(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
+            db.executemany("""
+                INSERT INTO pilot_campaigns(mentor_id, title, message_template, status, archived_at)
+                VALUES (?, ?, 'Mensagem fictícia', ?, ?)
+            """, [(2, f"Revisão semanal {number:02}", "open", None) for number in range(21)] + [
+                (2, "Revisão encerrada", "closed", None),
+                (2, "Revisão arquivada", "closed", "2026-01-05 12:00:00"),
+                (2, "Outro título", "open", None),
+                (3, "Revisão de outro mentor", "open", None),
+                (3, "Revisão arquivada de outro mentor", "closed", "2026-01-05 12:00:00"),
+            ])
+
+        active = first.get("/outreaches?q=REVISAO&status=open").get_data(as_text=True)
+        self.assertIn("Revisão semanal 20", active)
+        for hidden in ("Revisão semanal 00", "Revisão encerrada", "Revisão arquivada", "Outro título", "Revisão de outro mentor"):
+            self.assertNotIn(hidden, active)
+        self.assertIn('href="/outreaches?q=REVISAO&amp;status=open&amp;page=2">Próxima', active)
+        last = first.get("/outreaches?q=REVISAO&status=open&page=2").get_data(as_text=True)
+        self.assertIn("Revisão semanal 00", last)
+        self.assertIn("Página 2 de 2", last)
+        archived_url = "/outreaches?view=archived&q=revisao&status=closed"
+        own_archive = first.get(archived_url).get_data(as_text=True)
+        self.assertIn(">Revisão arquivada</a>", own_archive)
+        self.assertNotIn("Revisão arquivada de outro mentor", own_archive)
+        self.assertNotIn("Revisão encerrada", own_archive)
+        self.assertIn("Revisão arquivada de outro mentor", supervisor.get(archived_url).get_data(as_text=True))
+        self.assertNotIn(b">Revis", second.get("/outreaches?q=semanal").data)
+
+    def test_only_campaign_owner_can_archive_and_recover_as_closed(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        first_token = csrf(first.get("/"))
+        supervisor_token = csrf(supervisor.get("/"))
+        second_token = csrf(second.get("/"))
+        first.post("/outreaches/novo", data={
+            "_csrf": first_token, "title": "Envios preservados", "message_template": "Olá, {nome}!",
+        })
+        detail_url = "/outreaches/1"
+        archive_url = detail_url + "/arquivar"
+        restore_url = detail_url + "/recuperar"
+        status_url = detail_url + "/situacao"
+        send_url = detail_url + "/destinatarios/1"
+        send = {"_csrf": first_token, "week": current_week().isoformat(), "outreach_type": "ra", "send_status": "sent"}
+        self.assertEqual(first.post(send_url, data=send).status_code, 302)
+        for url in (archive_url, restore_url):
+            self.assertEqual(second.post(url, data={"_csrf": second_token}).status_code, 404)
+            self.assertEqual(supervisor.post(url, data={"_csrf": supervisor_token}).status_code, 403)
+        self.assertEqual(first.post(archive_url, data={}).status_code, 400)
+        self.assertEqual(first.post(archive_url, data={"_csrf": first_token}).location, "/outreaches?view=archived")
+        self.assertEqual(first.post(archive_url, data={"_csrf": first_token}).status_code, 409)
+        self.assertNotIn(b"Envios preservados", first.get("/outreaches").data)
+        self.assertIn(b"Envios preservados", first.get("/outreaches?view=archived").data)
+        self.assertIn(b"Envios preservados", supervisor.get("/outreaches?view=archived").data)
+
+        archived = first.get(detail_url).data
+        self.assertIn(b"Recuperar outreach", archived)
+        self.assertIn(b"1 de 1 enviados", archived)
+        self.assertNotIn(b"Marcar enviado", archived)
+        self.assertNotIn(b"Recuperar outreach", supervisor.get(detail_url).data)
+        self.assertEqual(second.get(detail_url).status_code, 404)
+        self.assertIn(b"Outreach arquivado", first.get("/alunos/1").data)
+        self.assertEqual(first.post(status_url, data={"_csrf": first_token, "status": "open"}).status_code, 409)
+        self.assertEqual(first.post(send_url, data={**send, "send_status": "pending"}).status_code, 409)
+
+        self.assertEqual(supervisor.post("/alunos", data={
+            "_csrf": supervisor_token, "name": "Clara Exemplo", "mentor": 2,
+        }).status_code, 302)
+        self.assertEqual(first.post(restore_url, data={"_csrf": first_token}).location, detail_url)
+        self.assertEqual(first.post(restore_url, data={"_csrf": first_token}).status_code, 409)
+        recovered = first.get(detail_url).data
+        self.assertIn(b"Reabrir outreach", recovered)
+        self.assertIn(b"1 de 1 enviados", recovered)
+        self.assertNotIn(b"Clara Exemplo", recovered)
+        self.assertNotIn(b"Envios preservados", first.get("/outreaches?view=archived").data)
+        self.assertEqual(first.post(status_url, data={"_csrf": first_token, "status": "open"}).status_code, 302)
+        self.assertIn(b"1 de 2 enviados", first.get(detail_url).data)
+
+    def test_pilot_adds_campaign_archive_column_to_existing_database(self):
+        config = self.app.config
+        first = self.enter(self.emails[1])
+        first.post("/outreaches/novo", data={
+            "_csrf": csrf(first.get("/")), "title": "Campanha anterior", "message_template": "Mensagem fictícia",
+        })
+        with closing(sqlite3.connect(config["PILOT_DATABASE"])) as db, db:
+            db.execute("ALTER TABLE pilot_campaigns DROP COLUMN archived_at")
+
+        create_pilot(config, self.auth)
+        self.assertIn(b"Campanha anterior", first.get("/outreaches").data)
+        self.assertIn(b"0 de 1 enviados", first.get("/outreaches/1").data)
+        self.assertEqual(first.post("/outreaches/1/arquivar", data={"_csrf": csrf(first.get("/"))}).status_code, 302)
+        create_pilot(config, self.auth)
+        self.assertIn(b"Campanha anterior", first.get("/outreaches?view=archived").data)
+
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")
         payload = {"user": {"email": self.emails[1], "id": "remote-user"}}

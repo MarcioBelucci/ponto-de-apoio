@@ -105,6 +105,9 @@ def create_pilot(config=None, email_auth=None):
         for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:
                 db.execute(f"ALTER TABLE demo_students ADD COLUMN {column} {definition}")
+        campaign_columns = {column[0] for column in db.execute("SELECT * FROM pilot_campaigns LIMIT 0").description}
+        if "archived_at" not in campaign_columns:
+            db.execute("ALTER TABLE pilot_campaigns ADD COLUMN archived_at TEXT")
         db.execute("UPDATE demo_students SET program='BYU MLP' WHERE program='BIU MLP'")
         if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
             seed_pilot(db, app.config)

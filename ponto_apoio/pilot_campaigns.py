@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS pilot_campaigns (
     title TEXT NOT NULL,
     message_template TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at TEXT
 );
 CREATE TABLE IF NOT EXISTS pilot_campaign_recipients (
     campaign_id INTEGER NOT NULL REFERENCES pilot_campaigns(id),
@@ -29,13 +30,14 @@ CREATE TABLE IF NOT EXISTS pilot_campaign_recipients (
 );
 """
 
+CAMPAIGN_STATUSES = {"open": "Em andamento", "closed": "Encerrado"}
 SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
 
 
 def attach_to_open_campaigns(db, assignment_id, mentor_id):
     db.execute("""
         INSERT INTO pilot_campaign_recipients(campaign_id, assignment_id)
-        SELECT id, ? FROM pilot_campaigns WHERE mentor_id=? AND status='open'
+        SELECT id, ? FROM pilot_campaigns WHERE mentor_id=? AND status='open' AND archived_at IS NULL
         ON CONFLICT (campaign_id, assignment_id) DO NOTHING
     """, (assignment_id, mentor_id))
 
@@ -68,7 +70,7 @@ def assignment_campaign_history(db, assignments):
     assignment_ids = tuple(assignment["id"] for assignment in assignments)
     placeholders = ", ".join("?" for _ in assignment_ids)
     rows = db.execute(f"""
-        SELECT c.id AS campaign_id, c.title, m.name AS mentor, r.status, r.sent_at, a.ended_at
+        SELECT c.id AS campaign_id, c.title, c.archived_at, m.name AS mentor, r.status, r.sent_at, a.ended_at
         FROM pilot_campaign_recipients r
         JOIN assignments a ON a.id=r.assignment_id
         JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
@@ -88,17 +90,31 @@ def assignment_campaign_history(db, assignments):
 def register_pilot_campaigns(app, get_db):
     @app.get("/outreaches")
     def pilot_campaigns():
+        search = request.args.get("q", "").strip()
+        status = request.args.get("status", "")
+        if status not in CAMPAIGN_STATUSES:
+            status = ""
+        archived = request.args.get("view") == "archived"
         campaigns = get_db().execute("""
             SELECT c.id, c.title, c.status, m.name AS mentor, COUNT(r.assignment_id) AS total,
                    SUM(CASE WHEN r.status='sent' THEN 1 ELSE 0 END) AS sent
             FROM pilot_campaigns c JOIN accounts m ON m.id=c.mentor_id
             LEFT JOIN pilot_campaign_recipients r ON r.campaign_id=c.id
-            WHERE ? OR c.mentor_id=?
+            WHERE (? OR c.mentor_id=?) AND (c.archived_at IS NOT NULL)=?
+              AND (?='' OR c.status=?)
             GROUP BY c.id, c.title, c.status, m.name
             ORDER BY c.id DESC
-        """, (g.account["role"] == "supervisor", g.account["id"])).fetchall()
-        rows, _, page, pages = paginate(campaigns, request.args.get("page", type=int))
-        return render_template("pilot/campaigns.html", campaigns=rows, page=page, pages=pages)
+        """, (g.account["role"] == "supervisor", g.account["id"], archived, status, status)).fetchall()
+        terms = normalize_search(search).split()
+        filtered = [
+            campaign for campaign in campaigns
+            if all(term in normalize_search(campaign["title"]) for term in terms)
+        ]
+        rows, _, page, pages = paginate(filtered, request.args.get("page", type=int))
+        return render_template(
+            "pilot/campaigns.html", campaigns=rows, page=page, pages=pages,
+            search=search, status=status, archived=archived, campaign_statuses=CAMPAIGN_STATUSES,
+        )
 
     @app.route("/outreaches/novo", methods=["GET", "POST"])
     def pilot_new_campaign():
@@ -128,7 +144,7 @@ def register_pilot_campaigns(app, get_db):
     def pilot_campaign_detail(campaign_id):
         db = get_db()
         campaign = campaign_for(db, campaign_id)
-        editable = g.account["role"] == "mentor" and campaign["status"] == "open"
+        editable = g.account["role"] == "mentor" and not campaign["archived_at"] and campaign["status"] == "open"
         recipients = db.execute("""
             SELECT a.id AS assignment_id, a.student_id, a.ended_at, s.name, r.status, r.sent_at,
                    CASE WHEN ? AND a.ended_at IS NULL THEN s.phone ELSE '' END AS phone
@@ -156,7 +172,7 @@ def register_pilot_campaigns(app, get_db):
         return render_template(
             "pilot/campaign_detail.html", campaign=campaign, editable=editable, rows=rows,
             search=search, status=status, page=page, pages=pages, total=total, statuses=SEND_STATUSES,
-            outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
+            campaign_statuses=CAMPAIGN_STATUSES, outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
             sent=sum(row["status"] == "sent" for row in recipients), recipient_count=len(recipients),
         )
 
@@ -164,14 +180,43 @@ def register_pilot_campaigns(app, get_db):
     def pilot_campaign_status(campaign_id):
         db = get_db()
         status = request.form.get("status")
-        if status not in ("open", "closed"):
+        if status not in CAMPAIGN_STATUSES:
             abort(400)
         with db.transaction():
             campaign = campaign_for(db, campaign_id, owner_required=True)
+            if campaign["archived_at"]:
+                abort(409)
             db.execute("UPDATE pilot_campaigns SET status=? WHERE id=?", (status, campaign_id))
             if status == "open":
                 include_active_portfolio(db, campaign_id, campaign["mentor_id"])
         flash("Outreach reaberto." if status == "open" else "Outreach encerrado.", "success")
+        return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
+
+    @app.post("/outreaches/<int:campaign_id>/arquivar")
+    def pilot_archive_campaign(campaign_id):
+        db = get_db()
+        with db.transaction():
+            campaign_for(db, campaign_id, owner_required=True)
+            changed = db.execute("""
+                UPDATE pilot_campaigns SET archived_at=? WHERE id=? AND archived_at IS NULL
+            """, (utc_timestamp(), campaign_id)).rowcount
+            if not changed:
+                abort(409)
+        flash("Outreach arquivado. O histórico foi preservado.", "success")
+        return redirect(url_for("pilot_campaigns", view="archived"))
+
+    @app.post("/outreaches/<int:campaign_id>/recuperar")
+    def pilot_restore_campaign(campaign_id):
+        db = get_db()
+        with db.transaction():
+            campaign_for(db, campaign_id, owner_required=True)
+            changed = db.execute("""
+                UPDATE pilot_campaigns SET archived_at=NULL, status='closed'
+                WHERE id=? AND archived_at IS NOT NULL
+            """, (campaign_id,)).rowcount
+            if not changed:
+                abort(409)
+        flash("Outreach recuperado como encerrado.", "success")
         return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
 
     @app.post("/outreaches/<int:campaign_id>/destinatarios/<int:assignment_id>")
@@ -187,7 +232,7 @@ def register_pilot_campaigns(app, get_db):
             abort(400)
         with db.transaction():
             campaign = campaign_for(db, campaign_id, owner_required=True)
-            if campaign["status"] != "open":
+            if campaign["archived_at"] or campaign["status"] != "open":
                 abort(409)
             recipient = db.execute("""
                 SELECT r.status FROM pilot_campaign_recipients r
