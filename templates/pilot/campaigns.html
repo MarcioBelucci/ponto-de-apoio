@@ -1,0 +1,38 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Outreaches{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <h1>Outreaches</h1>
+    {% if g.account.role == 'mentor' %}
+      <a class="button primary" href="{{ url_for('pilot_new_campaign') }}">Novo outreach</a>
+    {% endif %}
+  </div>
+  <section class="panel" aria-label="Outreaches">
+    {% if campaigns %}
+      <div class="pilot-table-scroll">
+        <table>
+          <thead><tr><th scope="col">Outreach</th>{% if g.account.role == 'supervisor' %}<th scope="col">Mentor</th>{% endif %}<th scope="col">Situação</th><th scope="col">Envios</th></tr></thead>
+          <tbody>
+            {% for campaign in campaigns %}
+              <tr>
+                <td><a href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) }}">{{ campaign.title }}</a></td>
+                {% if g.account.role == 'supervisor' %}<td>{{ campaign.mentor }}</td>{% endif %}
+                <td>{{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</td>
+                <td>{{ campaign.sent }}/{{ campaign.total }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pages > 1 %}
+        <nav aria-label="Páginas de outreaches">
+          {% if page > 1 %}<a class="button small" href="{{ url_for('pilot_campaigns', page=page-1) }}">Anterior</a>{% endif %}
+          <span>Página {{ page }} de {{ pages }}</span>
+          {% if page < pages %}<a class="button small" href="{{ url_for('pilot_campaigns', page=page+1) }}">Próxima</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p>Nenhum outreach cadastrado.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Novo outreach{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Novo outreach</h1></div>
+  <section class="panel">
+    <form method="post" action="{{ url_for('pilot_new_campaign') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label>Título<input name="title" value="{{ title|default('') }}" maxlength="120" required></label>
+      <label>Mensagem-base<textarea name="message_template" rows="6" maxlength="3000" required>{{ message_template|default('') }}</textarea></label>
+      <p>Use <code>{nome}</code> para inserir o primeiro nome de cada aluno. O outreach inclui os alunos da sua carteira ativa.</p>
+      <button type="submit" class="button primary">Criar outreach</button>
+      <a class="button" href="{{ url_for('pilot_campaigns') }}">Cancelar</a>
+    </form>
+  </section>
+{% endblock %}

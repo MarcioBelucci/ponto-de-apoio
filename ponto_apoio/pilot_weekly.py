@@ -142,6 +142,13 @@ def assignment_history(db, assignments):
     return history
 
 
+def save_weekly_field(db, assignment_id, week_start, field, value):
+    db.execute(f"""
+        INSERT INTO pilot_weekly_outreach (assignment_id, week_start, {field}) VALUES (?, ?, ?)
+        ON CONFLICT (assignment_id, week_start) DO UPDATE SET {field}=excluded.{field}
+    """, (assignment_id, week_start, value))
+
+
 def register_pilot_weekly(app, get_db):
     @app.get("/acompanhamento")
     def pilot_weekly():
@@ -256,10 +263,7 @@ def register_pilot_weekly(app, get_db):
                     if goal["completed"] >= goal["target"]:
                         return result(f"Meta de {goal['label'].lower()} atingida.", 409)
 
-            db.execute(f"""
-                INSERT INTO pilot_weekly_outreach (assignment_id, week_start, {field}) VALUES (?, ?, ?)
-                ON CONFLICT (assignment_id, week_start) DO UPDATE SET {field}=excluded.{field}
-            """, (assignment_id, week.isoformat(), value))
+            save_weekly_field(db, assignment_id, week.isoformat(), field, value)
         return result("Salvo.")
 
     @app.post("/acompanhamento/metas/<int:mentor_id>")

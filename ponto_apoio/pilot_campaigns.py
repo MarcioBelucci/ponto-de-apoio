@@ -1,0 +1,188 @@
+"""Outreaches por mentor e abertura manual de conversas no WhatsApp."""
+
+from urllib.parse import quote, urlencode
+
+from flask import abort, flash, g, redirect, render_template, request, url_for
+
+from ponto_apoio.pagination import paginate
+from ponto_apoio.pilot_db import utc_timestamp
+from ponto_apoio.pilot_weekly import OUTREACH_TYPES, current_week, save_weekly_field
+from ponto_apoio.services.students import first_name, normalize_search
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS pilot_campaigns (
+    id INTEGER PRIMARY KEY,
+    mentor_id INTEGER NOT NULL REFERENCES accounts(id),
+    title TEXT NOT NULL,
+    message_template TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS pilot_campaign_recipients (
+    campaign_id INTEGER NOT NULL REFERENCES pilot_campaigns(id),
+    assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','opened','sent','skip')),
+    sent_at TEXT,
+    PRIMARY KEY (campaign_id, assignment_id)
+);
+"""
+
+SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
+
+
+def attach_to_open_campaigns(db, assignment_id, mentor_id):
+    db.execute("""
+        INSERT INTO pilot_campaign_recipients(campaign_id, assignment_id)
+        SELECT id, ? FROM pilot_campaigns WHERE mentor_id=? AND status='open'
+        ON CONFLICT (campaign_id, assignment_id) DO NOTHING
+    """, (assignment_id, mentor_id))
+
+
+def include_active_portfolio(db, campaign_id, mentor_id):
+    db.execute("""
+        INSERT INTO pilot_campaign_recipients(campaign_id, assignment_id)
+        SELECT ?, id FROM assignments WHERE mentor_id=? AND ended_at IS NULL
+        ON CONFLICT (campaign_id, assignment_id) DO NOTHING
+    """, (campaign_id, mentor_id))
+
+
+def campaign_for(db, campaign_id, owner_required=False):
+    account = g.account
+    supervisor = account["role"] == "supervisor"
+    if owner_required and supervisor:
+        abort(403)
+    campaign = db.execute("""
+        SELECT c.*, m.name AS mentor FROM pilot_campaigns c
+        JOIN accounts m ON m.id=c.mentor_id
+        WHERE c.id=? AND (? OR c.mentor_id=?) AND (? OR m.enabled=1)
+    """, (campaign_id, supervisor, account["id"], supervisor)).fetchone()
+    if not campaign:
+        abort(404)
+    return campaign
+
+
+def register_pilot_campaigns(app, get_db):
+    @app.get("/outreaches")
+    def pilot_campaigns():
+        campaigns = get_db().execute("""
+            SELECT c.id, c.title, c.status, m.name AS mentor, COUNT(r.assignment_id) AS total,
+                   SUM(CASE WHEN r.status='sent' THEN 1 ELSE 0 END) AS sent
+            FROM pilot_campaigns c JOIN accounts m ON m.id=c.mentor_id
+            LEFT JOIN pilot_campaign_recipients r ON r.campaign_id=c.id
+            WHERE ? OR c.mentor_id=?
+            GROUP BY c.id, c.title, c.status, m.name
+            ORDER BY c.id DESC
+        """, (g.account["role"] == "supervisor", g.account["id"])).fetchall()
+        rows, _, page, pages = paginate(campaigns, request.args.get("page", type=int))
+        return render_template("pilot/campaigns.html", campaigns=rows, page=page, pages=pages)
+
+    @app.route("/outreaches/novo", methods=["GET", "POST"])
+    def pilot_new_campaign():
+        if g.account["role"] != "mentor":
+            abort(403)
+        if request.method == "GET":
+            return render_template("pilot/campaign_form.html")
+        title = " ".join(request.form.get("title", "").split())
+        message = request.form.get("message_template", "").strip()
+        if not title or len(title) > 120 or not message or len(message) > 3000:
+            flash("Informe um título de até 120 caracteres e uma mensagem de até 3.000 caracteres.", "error")
+            return render_template("pilot/campaign_form.html", title=title, message_template=message), 400
+
+        db = get_db()
+        mentor_id = g.account["id"]
+        with db.transaction():
+            if not db.execute("SELECT 1 FROM accounts WHERE id=? AND enabled=1", (mentor_id,)).fetchone():
+                abort(403)
+            campaign_id = db.execute("""
+                INSERT INTO pilot_campaigns(mentor_id, title, message_template) VALUES (?, ?, ?) RETURNING id
+            """, (mentor_id, title, message)).fetchone()["id"]
+            include_active_portfolio(db, campaign_id, mentor_id)
+        flash("Outreach criado.", "success")
+        return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
+
+    @app.get("/outreaches/<int:campaign_id>")
+    def pilot_campaign_detail(campaign_id):
+        db = get_db()
+        campaign = campaign_for(db, campaign_id)
+        editable = g.account["role"] == "mentor" and campaign["status"] == "open"
+        recipients = db.execute("""
+            SELECT a.id AS assignment_id, a.student_id, a.ended_at, s.name, r.status, r.sent_at,
+                   CASE WHEN ? AND a.ended_at IS NULL THEN s.phone ELSE '' END AS phone
+            FROM pilot_campaign_recipients r
+            JOIN assignments a ON a.id=r.assignment_id
+            JOIN demo_students s ON s.id=a.student_id
+            WHERE r.campaign_id=? AND a.mentor_id=?
+            ORDER BY LOWER(s.name), a.id
+        """, (editable, campaign_id, campaign["mentor_id"])).fetchall()
+        search = request.args.get("q", "").strip()
+        status = request.args.get("status", "")
+        terms = normalize_search(search).split()
+        filtered = [
+            recipient for recipient in recipients
+            if (status not in SEND_STATUSES or status == recipient["status"])
+            and all(term in normalize_search(recipient["name"]) for term in terms)
+        ]
+        selected, total, page, pages = paginate(filtered, request.args.get("page", type=int))
+        rows = []
+        for recipient in selected:
+            row = dict(recipient)
+            row["message"] = campaign["message_template"].replace("{nome}", first_name(row["name"]))
+            row["query"] = urlencode({"phone": row["phone"], "text": row["message"]}, quote_via=quote) if row["phone"] else ""
+            rows.append(row)
+        return render_template(
+            "pilot/campaign_detail.html", campaign=campaign, editable=editable, rows=rows,
+            search=search, status=status, page=page, pages=pages, total=total, statuses=SEND_STATUSES,
+            outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
+            sent=sum(row["status"] == "sent" for row in recipients), recipient_count=len(recipients),
+        )
+
+    @app.post("/outreaches/<int:campaign_id>/situacao")
+    def pilot_campaign_status(campaign_id):
+        db = get_db()
+        status = request.form.get("status")
+        if status not in ("open", "closed"):
+            abort(400)
+        with db.transaction():
+            campaign = campaign_for(db, campaign_id, owner_required=True)
+            db.execute("UPDATE pilot_campaigns SET status=? WHERE id=?", (status, campaign_id))
+            if status == "open":
+                include_active_portfolio(db, campaign_id, campaign["mentor_id"])
+        flash("Outreach reaberto." if status == "open" else "Outreach encerrado.", "success")
+        return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
+
+    @app.post("/outreaches/<int:campaign_id>/destinatarios/<int:assignment_id>")
+    def pilot_campaign_send_status(campaign_id, assignment_id):
+        db = get_db()
+        destination = url_for(
+            "pilot_campaign_detail", campaign_id=campaign_id, q=request.args.get("q"),
+            status=request.args.get("status"), page=request.args.get("page", type=int),
+        )
+        status = request.form.get("send_status")
+        outreach_type = request.form.get("outreach_type")
+        if status not in SEND_STATUSES or (status == "sent" and outreach_type not in OUTREACH_TYPES):
+            abort(400)
+        with db.transaction():
+            campaign = campaign_for(db, campaign_id, owner_required=True)
+            if campaign["status"] != "open":
+                abort(409)
+            recipient = db.execute("""
+                SELECT r.status FROM pilot_campaign_recipients r
+                JOIN assignments a ON a.id=r.assignment_id AND a.ended_at IS NULL
+                WHERE r.campaign_id=? AND r.assignment_id=? AND a.mentor_id=?
+            """, (campaign_id, assignment_id, campaign["mentor_id"])).fetchone()
+            if not recipient:
+                abort(404)
+            if status == "sent":
+                week = current_week().isoformat()
+                if request.form.get("week") != week:
+                    flash("A semana mudou. Confira o outreach antes de confirmar o envio.", "error")
+                    return redirect(destination)
+                save_weekly_field(db, assignment_id, week, "outreach_type", outreach_type)
+            db.execute("""
+                UPDATE pilot_campaign_recipients
+                SET status=?, sent_at=CASE WHEN ?='sent' AND (status<>'sent' OR sent_at IS NULL) THEN ? ELSE sent_at END
+                WHERE campaign_id=? AND assignment_id=?
+            """, (status, status, utc_timestamp(), campaign_id, assignment_id))
+        flash("Situação atualizada.", "success")
+        return redirect(destination)

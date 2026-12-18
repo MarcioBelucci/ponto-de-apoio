@@ -1,14 +1,35 @@
 {
   "manifest_version": 3,
   "name": "Ponto de Apoio MLP — WhatsApp Web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Abre conversas do Ponto de Apoio MLP em uma única aba do WhatsApp Web.",
-  "host_permissions": ["https://web.whatsapp.com/*"],
-  "background": { "service_worker": "background.js" },
+  "host_permissions": [
+    "https://web.whatsapp.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["http://127.0.0.1/*"],
-      "js": ["outreach.js"]
+      "matches": [
+        "http://127.0.0.1:5000/*",
+        "http://127.0.0.1:5001/*",
+        "http://localhost:5000/*",
+        "http://localhost:5001/*"
+      ],
+      "js": [
+        "outreach.js"
+      ]
     }
-  ]
+  ],
+  "permissions": [
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://*.onrender.com/*"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

@@ -1,0 +1,124 @@
+{% extends 'pilot/base.html' %}
+{% block title %}{{ campaign.title }}{% endblock %}
+{% block content %}
+  {% macro recipient_action(row) -%}
+    {{ url_for('pilot_campaign_send_status', campaign_id=campaign.id, assignment_id=row.assignment_id,
+               q=search or None, status=status or None, page=page if page > 1 else None) }}
+  {%- endmacro %}
+  <div class="page-heading">
+    <div>
+      <h1>{{ campaign.title }}</h1>
+      <p>{{ campaign.mentor }} · {{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</p>
+    </div>
+    <div class="pilot-actions">
+      <a class="button" href="{{ url_for('pilot_campaigns') }}">Voltar aos outreaches</a>
+      {% if g.account.role == 'mentor' %}
+        <form method="post" action="{{ url_for('pilot_campaign_status', campaign_id=campaign.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="button" type="submit" name="status" value="{{ 'closed' if editable else 'open' }}">{{ 'Encerrar outreach' if editable else 'Reabrir outreach' }}</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  <section class="panel message" aria-labelledby="pilot-campaign-message">
+    <h2 id="pilot-campaign-message">Mensagem-base</h2>
+    <pre>{{ campaign.message_template }}</pre>
+  </section>
+  <section class="panel" aria-labelledby="pilot-campaign-recipients">
+    <h2 id="pilot-campaign-recipients">Destinatários</h2>
+    <p>{{ sent }} de {{ recipient_count }} enviados · {{ total }} resultado(s)</p>
+    {% if editable %}<p>Revise e envie a mensagem no WhatsApp. Depois, confirme o envio aqui.</p>{% endif %}
+    <form method="get" action="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) }}">
+      <div class="form-grid">
+        <label>Buscar aluno<input type="search" name="q" value="{{ search }}"></label>
+        <label>Situação
+          <select name="status">
+            <option value="">Todas</option>
+            {% for code, label in statuses.items() %}
+              <option value="{{ code }}"{% if status == code %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <button class="button" type="submit">Filtrar</button>
+      <a class="button" href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) }}">Limpar filtros</a>
+    </form>
+    {% if rows %}
+      <table class="recipient-table" role="table">
+        <thead role="rowgroup"><tr role="row">
+          {% for label in ('Aluno', 'Prévia', 'Situação', 'Ações') %}<th role="columnheader" scope="col">{{ label }}</th>{% endfor %}
+        </tr></thead>
+        <tbody role="rowgroup">
+          {% for row in rows %}
+            <tr role="row">
+              <td role="cell">
+                <span class="recipient-label" aria-hidden="true">Aluno</span>
+                <a href="{{ url_for('student_details', student_id=row.student_id) }}">{{ row.name }}</a>
+                {% if row.ended_at %}<br><small>Atribuição encerrada</small>
+                {% elif editable %}<br><small>{{ row.phone or 'Telefone pendente' }}</small>{% endif %}
+              </td>
+              <td role="cell" class="preview-text">
+                <span class="recipient-label" aria-hidden="true">Prévia</span>
+                <details class="message-preview">
+                  <summary><span class="preview-snippet">{{ row.message }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary>
+                  <div class="preview-full">{{ row.message }}</div>
+                </details>
+              </td>
+              <td role="cell">
+                <span class="recipient-label" aria-hidden="true">Situação</span>
+                <span class="badge {{ row.status }}">{{ statuses[row.status] }}</span>
+              </td>
+              <td role="cell">
+                <span class="recipient-label" aria-hidden="true">Ações</span>
+                {% if editable and not row.ended_at %}
+                  {% if row.status in ('pending', 'opened') %}
+                    {% if row.query %}
+                      <a class="button primary small" data-whatsapp-web target="_blank" rel="noopener noreferrer" href="https://web.whatsapp.com/send?{{ row.query }}">Abrir no WhatsApp Web</a>
+                    {% endif %}
+                    <form method="post" action="{{ recipient_action(row) }}">
+                      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                      <input type="hidden" name="week" value="{{ week }}">
+                      <label>Tipo de outreach
+                        <select name="outreach_type" required aria-label="Tipo de outreach de {{ row.name }}">
+                          <option value="">Selecione</option>
+                          {% for code, label in outreach_types.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                        </select>
+                      </label>
+                      <button class="button small" type="submit" name="send_status" value="sent">Marcar enviado</button>
+                    </form>
+                  {% endif %}
+                  <details class="inline" data-recipient-actions>
+                    <summary class="button small">Mais</summary>
+                    <div class="status-form">
+                      {% if row.query and row.status in ('pending', 'opened') %}
+                        <a class="button small" href="whatsapp://send?{{ row.query }}">Abrir no WhatsApp Desktop</a>
+                      {% endif %}
+                      <form method="post" action="{{ recipient_action(row) }}">
+                        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                        <button type="submit" name="send_status" value="pending">Pendente</button>
+                        <button type="submit" name="send_status" value="opened">Aberto</button>
+                        <button type="submit" name="send_status" value="skip">Não enviar</button>
+                      </form>
+                    </div>
+                  </details>
+                {% else %}
+                  <small>Somente leitura</small>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>Nenhum destinatário encontrado.</p>
+    {% endif %}
+    {% if pages > 1 %}
+      <nav aria-label="Páginas de destinatários">
+        {% if page > 1 %}<a class="button small" href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id, q=search or None, status=status or None, page=page-1) }}">Anterior</a>{% endif %}
+        <span>Página {{ page }} de {{ pages }}</span>
+        {% if page < pages %}<a class="button small" href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id, q=search or None, status=status or None, page=page+1) }}">Próxima</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+  <script src="{{ url_for('static', filename='recipient-actions.js') }}" defer></script>
+{% endblock %}

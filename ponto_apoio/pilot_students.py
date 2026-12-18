@@ -2,6 +2,7 @@
 
 from flask import abort, flash, g, redirect, request, url_for
 
+from ponto_apoio.pilot_campaigns import attach_to_open_campaigns
 from ponto_apoio.pilot_db import utc_timestamp
 from ponto_apoio.services.students import clean_phone, valid_student_email
 
@@ -41,7 +42,10 @@ def active_mentor(db, mentor_id):
 
 
 def assign_student(db, student_id, mentor_id):
-    db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor_id))
+    assignment = db.execute(
+        "INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?) RETURNING id", (student_id, mentor_id),
+    ).fetchone()
+    attach_to_open_campaigns(db, assignment["id"], mentor_id)
 
 
 def insert_student(db, profile, mentor_id):

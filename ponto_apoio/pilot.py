@@ -13,6 +13,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
+from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA, register_pilot_campaigns
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
@@ -96,7 +97,7 @@ def create_pilot(config=None, email_auth=None):
     if os.getenv("RENDER") == "true" and not app.testing and not app.config["PILOT_DATABASE_URL"]:
         raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
     with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
-        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA + IMPORT_SCHEMA)
+        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA + IMPORT_SCHEMA + CAMPAIGN_SCHEMA)
         columns = {column[0] for column in db.execute("SELECT * FROM demo_students LIMIT 0").description}
         for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:
@@ -358,6 +359,7 @@ def create_pilot(config=None, email_auth=None):
     register_pilot_board(app, get_db, current_week)
     register_pilot_students(app, get_db)
     register_pilot_import(app, get_db)
+    register_pilot_campaigns(app, get_db)
     return app
 
 

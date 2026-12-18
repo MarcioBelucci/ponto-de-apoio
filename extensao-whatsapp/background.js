@@ -1,5 +1,10 @@
 const whatsappOrigin = 'https://web.whatsapp.com';
-const appOrigin = 'http://127.0.0.1:5000';
+const localOrigins = new Set([
+    'http://127.0.0.1:5000',
+    'http://127.0.0.1:5001',
+    'http://localhost:5000',
+    'http://localhost:5001',
+]);
 
 let lastTabId;
 let pendingNavigation = Promise.resolve();
@@ -14,11 +19,23 @@ async function openConversation(url) {
         ? await chrome.tabs.update(tab.id, {url, active: true})
         : await chrome.tabs.create({url});
     lastTabId = destination.id;
-    await chrome.windows.update(destination.windowId, {focused: true});
+    await chrome.windows.update(destination.windowId, {focused: true}).catch(() => {});
+}
+
+async function canOpenFrom(origin) {
+    if (localOrigins.has(origin)) {
+        return true;
+    }
+    if (!origin?.startsWith('https://')) {
+        return false;
+    }
+    const [script] = await chrome.scripting.getRegisteredContentScripts({ids: ['render-outreach']});
+    const pattern = origin + '/*';
+    return script?.matches.includes(pattern) && await chrome.permissions.contains({origins: [pattern]});
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.origin !== appOrigin || sender.frameId !== 0 || message?.type !== 'open-whatsapp') {
+    if (sender.frameId !== 0 || message?.type !== 'open-whatsapp') {
         return;
     }
 
@@ -29,8 +46,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         return;
     }
 
-    const navigation = pendingNavigation.then(() => openConversation(url.href));
+    const navigation = pendingNavigation.then(async () => {
+        if (!await canOpenFrom(sender.origin)) {
+            return {ok: false};
+        }
+        await openConversation(url.href);
+        return {ok: true};
+    });
     pendingNavigation = navigation.catch(() => {});
-    navigation.then(() => respond({ok: true}), () => respond({ok: false}));
+    navigation.then(respond, () => respond({ok: false}));
     return true;
 });

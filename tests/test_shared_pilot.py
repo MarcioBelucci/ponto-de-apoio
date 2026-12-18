@@ -568,6 +568,77 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"12025550104", first.get("/alunos/1").data)
         self.assertNotIn(b"12025550105", second.get("/alunos/2").data)
 
+    def test_campaign_whatsapp_links_and_send_tracking_are_scoped_to_portfolio(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        chief_token = csrf(supervisor.get("/"))
+        first_token = csrf(first.get("/"))
+        second_token = csrf(second.get("/"))
+        supervisor.post("/alunos/1/editar", data={
+            "_csrf": chief_token, "name": "Ana Exemplo", "phone": "+1 (202) 555-0100",
+        })
+        self.assertEqual(supervisor.post("/outreaches/novo", data={"_csrf": chief_token}).status_code, 403)
+        created = first.post("/outreaches/novo", data={
+            "_csrf": first_token, "title": "Recado da semana", "message_template": "Olá, {nome}! A & B 😊",
+        })
+        self.assertEqual(created.location, "/outreaches/1")
+        detail = first.get(created.location).get_data(as_text=True)
+        self.assertIn("Olá, Ana! A &amp; B 😊", detail)
+        self.assertNotIn("Bruno Exemplo", detail)
+        for prefix in ("https://web.whatsapp.com/send?", "whatsapp://send?"):
+            self.assertIn(prefix + "phone=12025550100&amp;text=Ol%C3%A1%2C%20Ana%21%20A%20%26%20B%20%F0%9F%98%8A", detail)
+        self.assertNotIn(b"Recado da semana", second.get("/outreaches").data)
+        self.assertEqual(second.get(created.location).status_code, 404)
+        self.assertIn(b"Recado da semana", supervisor.get("/outreaches").data)
+        self.assertNotIn(b"12025550100", supervisor.get(created.location).data)
+
+        recipient = "/outreaches/1/destinatarios/1"
+        send = {"week": current_week().isoformat(), "outreach_type": "ra", "send_status": "sent"}
+        self.assertEqual(second.post(recipient, data={**send, "_csrf": second_token}).status_code, 404)
+        self.assertEqual(supervisor.post(recipient, data={**send, "_csrf": chief_token}).status_code, 403)
+        self.assertEqual(first.post("/outreaches/1/destinatarios/2", data={**send, "_csrf": first_token}).status_code, 404)
+        self.assertEqual(self.save_weekly(first, 1, "doc_initial", "1").status_code, 200)
+        self.assertEqual(first.post(recipient, data={**send, "_csrf": first_token}).status_code, 302)
+        self.assertIn(b"1 de 1 enviados", first.get(created.location).data)
+        self.assertNotIn(b"whatsapp://send?", first.get(created.location).data)
+        weekly = first.get("/acompanhamento?outreach=ra").data
+        self.assertIn(b"Ana Exemplo", weekly)
+        self.assertIn(b'name="value" value="1" aria-label="DOC Inicial de Ana Exemplo" checked', weekly)
+
+        supervisor.post("/alunos/1/transferir", data={"_csrf": chief_token, "mentor": 3})
+        after_transfer = first.get(created.location).get_data(as_text=True)
+        self.assertIn("Atribuição encerrada", after_transfer)
+        self.assertIn("1 de 1 enviados", after_transfer)
+        self.assertNotIn("12025550100", after_transfer)
+        self.assertEqual(first.post(recipient, data={**send, "_csrf": first_token}).status_code, 404)
+        self.assertNotIn(b"Ana Exemplo", second.get("/acompanhamento?outreach=ra").data)
+
+    def test_open_campaign_adds_new_assignments_and_closed_campaign_retains_history(self):
+        supervisor, first = (self.enter(email) for email in self.emails[:2])
+        owner_token = csrf(first.get("/"))
+        chief_token = csrf(supervisor.get("/"))
+        first.post("/outreaches/novo", data={
+            "_csrf": owner_token, "title": "Carteira", "message_template": "Olá, {nome}!",
+        })
+        supervisor.post("/alunos", data={"_csrf": chief_token, "name": "Clara Exemplo", "mentor": 2})
+        self.assertIn(b"Clara Exemplo", first.get("/outreaches/1").data)
+        self.assertEqual(first.post("/outreaches/1/situacao", data={"_csrf": owner_token, "status": "closed"}).status_code, 302)
+        supervisor.post("/alunos", data={"_csrf": chief_token, "name": "Davi Exemplo", "mentor": 2})
+        closed = first.get("/outreaches/1").data
+        self.assertIn(b"Clara Exemplo", closed)
+        self.assertNotIn(b"Davi Exemplo", closed)
+        self.assertEqual(first.post("/outreaches/1/destinatarios/3", data={
+            "_csrf": owner_token, "send_status": "skip",
+        }).status_code, 409)
+        self.assertEqual(first.post("/outreaches/1/situacao", data={"_csrf": owner_token, "status": "open"}).status_code, 302)
+        self.assertIn(b"Davi Exemplo", first.get("/outreaches/1").data)
+        self.assertEqual(first.post("/outreaches/1/destinatarios/3", data={
+            "_csrf": owner_token, "send_status": "skip",
+        }).status_code, 302)
+        filtered = first.get("/outreaches/1?status=skip").data
+        self.assertIn(b"Clara Exemplo", filtered)
+        self.assertNotIn(b"Davi Exemplo", filtered)
+        self.assertNotIn(b"Marcar enviado", filtered)
+
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")
         payload = {"user": {"email": self.emails[1], "id": "remote-user"}}
