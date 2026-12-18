@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ponto de Apoio MLP — WhatsApp Web</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { font: 1rem/1.5 system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 34rem; }
+        fieldset { border: 0; margin: 0; padding: 0; }
+        label { display: block; font-weight: 600; }
+        input { box-sizing: border-box; display: block; width: 100%; margin: .4rem 0 .8rem; }
+        input, button { font: inherit; padding: .35rem .6rem; }
+    </style>
+    <script src="options.js" defer></script>
+</head>
+<body>
+    <main>
+        <h1>WhatsApp Web no Render</h1>
+        <p>Adicione o endereço do piloto hospedado. No computador, as versões locais nas portas 5000 e 5001 já são reconhecidas.</p>
+        <form>
+            <fieldset disabled>
+                <label for="render-url">Endereço do piloto no Render</label>
+                <input id="render-url" type="url" placeholder="https://seu-piloto.onrender.com" required>
+                <button type="submit">Salvar e autorizar</button>
+                <button type="button" id="remove" disabled>Remover endereço</button>
+            </fieldset>
+            <p id="status" role="status"></p>
+        </form>
+    </main>
+</body>
+</html>

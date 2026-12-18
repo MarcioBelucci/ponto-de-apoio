@@ -71,7 +71,7 @@ def student_history(db, student_id):
     return campaigns, contacts
 
 
-def add_student(db, full_name, phone="", email="", program="BIU MLP", notes=""):
+def add_student(db, full_name, phone="", email="", program="BYU MLP", notes=""):
     """Cria um aluno e o inclui nos outreaches em andamento."""
     normalized_name = " ".join(full_name.strip().split())
     cursor = db.execute(
@@ -84,7 +84,7 @@ def add_student(db, full_name, phone="", email="", program="BIU MLP", notes=""):
             first_name(normalized_name),
             clean_phone(phone),
             email.strip(),
-            program.strip() or "BIU MLP",
+            program.strip() or "BYU MLP",
             notes.strip(),
         ),
     )
@@ -106,7 +106,7 @@ def update_student(db, student_id, full_name, phone, email, program, notes):
             first_name(normalized_name),
             clean_phone(phone),
             email.strip(),
-            program.strip() or "BIU MLP",
+            program.strip() or "BYU MLP",
             notes.strip(),
             student_id,
         ),
