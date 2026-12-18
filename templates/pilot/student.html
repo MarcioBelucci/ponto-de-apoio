@@ -27,6 +27,17 @@
       <p>E-mail · {{ student.email or 'Não informado' }}</p>
       <p>Programa · {{ student.program }}</p>
       {% if student.notes %}<p>{{ student.notes }}</p>{% endif %}
+      {% if not student.merged_into %}
+        <details class="add"{% if request.args.get('editar') == '1' %} open{% endif %}>
+          <summary class="button">Editar dados do aluno</summary>
+          <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="assignment_id" value="{{ student.id }}">
+            {{ profile_fields(student) }}
+            <button class="button primary" type="submit">Salvar cadastro</button>
+          </form>
+        </details>
+      {% endif %}
     </section>
     <section class="panel" aria-labelledby="identification-title">
       <h2 id="identification-title">Identificação do aluno</h2>

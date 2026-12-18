@@ -56,7 +56,7 @@ PENDING_SECONDS = 600
 STUDENT_PROFILE_COLUMNS = {
     "phone": "TEXT NOT NULL DEFAULT ''",
     "email": "TEXT NOT NULL DEFAULT ''",
-    "program": "TEXT NOT NULL DEFAULT 'BIU MLP'",
+    "program": "TEXT NOT NULL DEFAULT 'BYU MLP'",
     "notes": "TEXT NOT NULL DEFAULT ''",
     "merged_into": "INTEGER REFERENCES demo_students(id)",
     "country": "TEXT NOT NULL DEFAULT ''",
@@ -102,6 +102,7 @@ def create_pilot(config=None, email_auth=None):
         for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:
                 db.execute(f"ALTER TABLE demo_students ADD COLUMN {column} {definition}")
+        db.execute("UPDATE demo_students SET program='BYU MLP' WHERE program='BIU MLP'")
         if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
             seed_pilot(db, app.config)
 
@@ -381,7 +382,9 @@ def seed_pilot(db, config):
         ("Ana Exemplo", emails[1], "Follow-up fictício registrado pelo Mentor 1."),
         ("Bruno Exemplo", emails[2], "Outreach fictício registrado pelo Mentor 2."),
     ):
-        student = db.execute("INSERT INTO demo_students(name) VALUES (?) RETURNING id", (name,)).fetchone()["id"]
+        student = db.execute(
+            "INSERT INTO demo_students(name, program) VALUES (?, ?) RETURNING id", (name, "BYU MLP"),
+        ).fetchone()["id"]
         db.execute(
             """INSERT INTO assignments(student_id, mentor_id, demo_activity)
                SELECT ?, id, ? FROM accounts WHERE email=?""",

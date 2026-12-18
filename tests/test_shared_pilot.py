@@ -96,6 +96,44 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn("Follow-up fictício", overview)
         self.assertIn("Mentor 2", overview)
 
+    def test_mentor_edits_only_current_student_profile(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        page = first.get("/alunos/1")
+        self.assertIn(b"Editar dados do aluno", page.data)
+        self.assertIn(b"BYU MLP", page.data)
+        edit = {
+            "_csrf": csrf(page), "assignment_id": 1, "name": "Ana Exemplo Revista",
+            "country": "Brasil", "phone": "+1 (202) 555-0100", "email": "ana@example.org",
+            "notes": "Atualizado na carteira",
+        }
+        invalid = first.post("/alunos/1/editar", data={**edit, "email": "inválido"}, follow_redirects=True)
+        self.assertIn(b'<details class="add" open>', invalid.data)
+        self.assertNotIn(b"Ana Exemplo Revista", invalid.data)
+        saved = first.post("/alunos/1/editar", data=edit, follow_redirects=True)
+        self.assertIn(b"Cadastro atualizado.", saved.data)
+        self.assertIn(b"12025550100", saved.data)
+        self.assertIn(b"Ana Exemplo Revista", first.get("/").data)
+        self.assertIn(b"Atualizado na carteira", supervisor.get("/alunos/1").data)
+        self.assertEqual(first.post("/alunos/2/editar", data={**edit, "assignment_id": 2}).status_code, 404)
+
+        token = csrf(supervisor.get("/"))
+        self.assertEqual(supervisor.post("/alunos/1/transferir", data={"_csrf": token, "mentor": 3}).status_code, 302)
+        self.assertEqual(first.post("/alunos/1/editar", data=edit).status_code, 404)
+        self.assertNotIn(b"Editar dados do aluno", first.get("/alunos/1").data)
+        self.assertIn(b"Somente leitura", first.get("/alunos/1").data)
+        self.assertIn(b"Editar dados do aluno", second.get("/alunos/1").data)
+        self.assertEqual(supervisor.post("/alunos/1/transferir", data={"_csrf": token, "mentor": 2}).status_code, 302)
+        self.assertEqual(first.post("/alunos/1/editar", data=edit).status_code, 404)
+
+    def test_pilot_corrects_program_on_existing_profiles(self):
+        config = self.app.config
+        with closing(sqlite3.connect(config["PILOT_DATABASE"])) as db, db:
+            db.execute("UPDATE demo_students SET program='BIU MLP' WHERE id=1")
+            db.execute("UPDATE demo_students SET program='Outro programa' WHERE id=2")
+        create_pilot(config, self.auth)
+        self.assertIn(b"BYU MLP", self.enter(self.emails[1]).get("/alunos/1").data)
+        self.assertIn(b"Outro programa", self.enter(self.emails[2]).get("/alunos/2").data)
+
     def test_supervisor_invites_and_revokes_mentor(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
         self.assertEqual(mentor.post("/convites", data={"_csrf": csrf(mentor.get("/"))}).status_code, 403)
@@ -475,13 +513,13 @@ class SharedPilotTests(unittest.TestCase):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         token = csrf(supervisor.get("/"))
         data = {"_csrf": token, "name": "Clara Exemplo", "country": "Chile", "phone": "+1 (202) 555-0100",
-                "email": "clara@example.org", "program": "BIU MLP", "notes": "Observação fictícia"}
+                "email": "clara@example.org", "program": "BYU MLP", "notes": "Observação fictícia"}
         created = supervisor.post("/alunos", data={**data, "mentor": 2})
         self.assertEqual(created.location, "/alunos/3")
         self.assertIn(b"12025550100", first.get("/alunos/3").data)
-        self.assertEqual(first.post("/alunos/3/editar", data={
-            **data, "_csrf": csrf(first.get("/")), "name": "Outro nome",
-        }).status_code, 403)
+        self.assertEqual(second.post("/alunos/3/editar", data={
+            **data, "_csrf": csrf(second.get("/")), "assignment_id": 3, "name": "Outro nome",
+        }).status_code, 404)
         self.assertEqual(supervisor.post("/alunos/3/editar", data={
             **data, "country": "Brasil", "phone": "+1 202 555 0101",
         }).status_code, 302)

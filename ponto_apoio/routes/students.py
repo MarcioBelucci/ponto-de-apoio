@@ -74,7 +74,7 @@ def register_student_routes(app):
             full_name,
             request.form.get("phone", ""),
             request.form.get("email", ""),
-            request.form.get("program", "BIU MLP"),
+            request.form.get("program", "BYU MLP"),
             request.form.get("notes", ""),
         )
         db.commit()
@@ -100,7 +100,7 @@ def register_student_routes(app):
         duplicate = duplicate_student(db, full_name, student_id)
         changed = update_student(
             db, student_id, full_name, request.form.get("phone", ""),
-            request.form.get("email", ""), request.form.get("program", "BIU MLP"),
+            request.form.get("email", ""), request.form.get("program", "BYU MLP"),
             request.form.get("notes", ""),
         )
         db.commit()

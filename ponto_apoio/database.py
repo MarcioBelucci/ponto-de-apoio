@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS students (
     first_name TEXT NOT NULL,
     phone TEXT,
     email TEXT,
-    program TEXT NOT NULL DEFAULT 'BIU MLP',
+    program TEXT NOT NULL DEFAULT 'BYU MLP',
     notes TEXT,
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -124,6 +124,8 @@ def init_db():
     student_columns = {row[1] for row in db.execute("PRAGMA table_info(students)")}
     if "merged_into" not in student_columns:
         db.execute("ALTER TABLE students ADD COLUMN merged_into INTEGER REFERENCES students(id)")
+    if "program" in student_columns:
+        db.execute("UPDATE students SET program='BYU MLP' WHERE program='BIU MLP'")
     columns = {row[1] for row in db.execute("PRAGMA table_info(campaigns)")}
     if "status" not in columns:
         db.execute("ALTER TABLE campaigns ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")

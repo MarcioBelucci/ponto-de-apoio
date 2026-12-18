@@ -13,7 +13,7 @@ def student_profile(values):
         "country": " ".join(values.get("country", "").split()),
         "phone": clean_phone(values.get("phone", "")),
         "email": values.get("email", "").strip(),
-        "program": " ".join(values.get("program", "").split()) or "BIU MLP",
+        "program": " ".join(values.get("program", "").split()) or "BYU MLP",
         "notes": values.get("notes", "").strip(),
     }
     for field, label, limit in (
@@ -83,13 +83,26 @@ def register_pilot_students(app, get_db):
 
     @app.post("/alunos/<int:student_id>/editar")
     def pilot_edit_student(student_id):
-        db, destination = student_context(student_id)
-        try:
-            profile = student_profile(request.form)
-        except ValueError as error:
-            flash(str(error), "error")
-            return redirect(destination)
+        db = get_db()
+        destination = url_for("student_details", student_id=student_id)
+        supervisor = g.account["role"] == "supervisor"
         with db.transaction():
+            if not supervisor:
+                assignment = db.execute("""
+                    SELECT 1 FROM assignments a
+                    JOIN demo_students s ON s.id=a.student_id AND s.merged_into IS NULL
+                    JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
+                    WHERE a.id=? AND a.student_id=? AND a.mentor_id=? AND a.ended_at IS NULL
+                """, (request.form.get("assignment_id", type=int), student_id, g.account["id"])).fetchone()
+                if not assignment:
+                    abort(404)
+            try:
+                profile = student_profile(request.form)
+            except ValueError as error:
+                flash(str(error), "error")
+                if not supervisor:
+                    destination = url_for("student_details", student_id=student_id, editar=1)
+                return redirect(destination)
             changed = db.execute("""
                 UPDATE demo_students SET name=?, country=?, phone=?, email=?, program=?, notes=?
                 WHERE id=? AND merged_into IS NULL
