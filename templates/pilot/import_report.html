@@ -1,0 +1,15 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Resultado da importação{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Resultado da importação</h1></div>
+  <section class="panel">
+    <p>{{ report.added }} aluno(s) adicionado(s) · {{ report.updated }} cadastro(s) atualizado(s) · {{ report.issues|length }} linha(s) ignorada(s)</p>
+    {% if report.issues %}
+      <h2>Linhas ignoradas</h2>
+      <ul>{% for line, reason in report.issues[:25] %}<li>Linha {{ line }} · {{ reason }}</li>{% endfor %}</ul>
+      <a class="button" href="{{ url_for('pilot_import_csv') }}">Baixar relatório CSV</a>
+    {% endif %}
+    <a class="button primary" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
+    <a class="button" href="{{ url_for('pilot_import_students') }}">Nova importação</a>
+  </section>
+{% endblock %}

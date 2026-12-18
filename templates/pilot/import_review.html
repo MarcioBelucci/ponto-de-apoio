@@ -1,0 +1,30 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Revisar importação{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Revisar importação</h1></div>
+  <section class="panel">
+    <p>{{ review.plan.planned|length }} aluno(s) novo(s) · {{ review.plan.updates|length }} cadastro(s) para atualizar · {{ review.plan.issues|length }} linha(s) a ignorar</p>
+    {% if review.plan.planned %}
+      <h2>Alunos que serão atribuídos a {{ review.mentor_label }}</h2>
+      <ul>{% for student in review.plan.planned[:10] %}<li>{{ student.name }}</li>{% endfor %}</ul>
+      {% if review.plan.planned|length > 10 %}<p>Exibindo os primeiros 10 nomes.</p>{% endif %}
+    {% endif %}
+    {% if review.plan.updates %}
+      <h2>Contatos em branco que serão preenchidos</h2>
+      <ul>{% for student in review.plan.updates %}
+        <li>{{ student.name }}{% if student.phone %} · Telefone {{ student.phone }}{% endif %}{% if student.email %} · E-mail {{ student.email }}{% endif %}</li>
+      {% endfor %}</ul>
+    {% endif %}
+    {% if review.plan.issues %}
+      <h2>Linhas que serão ignoradas</h2>
+      <ul>{% for line, reason in review.plan.issues[:25] %}<li>Linha {{ line }} · {{ reason }}</li>{% endfor %}</ul>
+      {% if review.plan.issues|length > 25 %}<p>O relatório final terá a lista completa.</p>{% endif %}
+    {% endif %}
+    <form method="post" action="{{ url_for('pilot_confirm_import') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="revision" value="{{ review.revision }}">
+      <button class="button primary" type="submit">Confirmar importação</button>
+      <a class="button" href="{{ url_for('pilot_import_students') }}">Cancelar</a>
+    </form>
+  </section>
+{% endblock %}

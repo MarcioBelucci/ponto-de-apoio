@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import timedelta
+import io
 import json
 import sqlite3
 from pathlib import Path
@@ -7,6 +8,8 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+
+from openpyxl import Workbook
 
 from ponto_apoio.pilot import create_pilot
 from ponto_apoio.pilot_auth import SupabaseEmailAuth
@@ -467,6 +470,103 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn('href="https://example.org/novo"', page)
         self.assertNotIn("Título antigo", page)
         self.assertNotIn("Guia antigo", page)
+
+    def test_complete_profile_archive_restore_and_link_duplicate_history(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/"))
+        data = {"_csrf": token, "name": "Clara Exemplo", "country": "Chile", "phone": "+1 (202) 555-0100",
+                "email": "clara@example.org", "program": "BIU MLP", "notes": "Observação fictícia"}
+        created = supervisor.post("/alunos", data={**data, "mentor": 2})
+        self.assertEqual(created.location, "/alunos/3")
+        self.assertIn(b"12025550100", first.get("/alunos/3").data)
+        self.assertEqual(first.post("/alunos/3/editar", data={
+            **data, "_csrf": csrf(first.get("/")), "name": "Outro nome",
+        }).status_code, 403)
+        self.assertEqual(supervisor.post("/alunos/3/editar", data={
+            **data, "country": "Brasil", "phone": "+1 202 555 0101",
+        }).status_code, 302)
+        self.assertIn(b"12025550101", first.get("/alunos/3").data)
+        self.assertEqual(self.save_weekly(first, 3, "doc_final", "1").status_code, 200)
+        self.assertEqual(supervisor.post("/alunos/3/arquivar", data={**data, "assignment_id": 3}).status_code, 302)
+        self.assertNotIn(b"12025550101", first.get("/alunos/3").data)
+        self.assertIn(b"DOC Final feita", first.get("/alunos/3").data)
+        self.assertEqual(supervisor.post("/alunos/3/reativar", data={**data, "mentor": 3}).status_code, 302)
+        self.assertIn(b"12025550101", second.get("/alunos/3").data)
+        self.assertNotIn(b"DOC Final feita", second.get("/alunos/3").data)
+        self.assertEqual(supervisor.post("/alunos/3/arquivar", data={**data, "assignment_id": 4}).status_code, 302)
+
+        target = supervisor.post("/alunos", data={"_csrf": token, "name": "Clara Exemplo", "mentor": 3})
+        self.assertEqual(target.location, "/alunos/4")
+        merged = supervisor.post("/alunos/3/conciliar", data={"_csrf": token, "target": 4})
+        self.assertEqual(merged.location, "/alunos/4")
+        self.assertIn(b"DOC Final feita", supervisor.get("/alunos/4").data)
+        self.assertNotIn(b"DOC Final feita", second.get("/alunos/4").data)
+        self.assertIn(b"DOC Final feita", first.get("/alunos/3").data)
+        self.assertIn(b"12025550101", second.get("/alunos/4").data)
+        self.assertNotIn(b"Reativar aluno", supervisor.get("/alunos/3").data)
+
+    def test_csv_import_reviews_assignments_and_rejects_replay(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/importar"))
+        self.assertEqual(first.get("/importar").status_code, 403)
+        self.assertEqual(first.post("/importar/confirmar", data={"_csrf": csrf(first.get("/"))}).status_code, 403)
+        sheet = (
+            "Nome;Telefone;Email;País\nClara Exemplo;12025550100.0;clara@example.org;Chile\n"
+            "Davi Exemplo;inválido;;Brasil\nAna Exemplo;;;Brasil\n"
+        ).encode("utf-8")
+        preview = supervisor.post("/importar", data={"_csrf": token, "file": (io.BytesIO(sheet), "alunos.csv")})
+        self.assertIn("Conferir colunas e atribuição", preview.get_data(as_text=True))
+        review = supervisor.post("/importar/revisar", data={
+            "_csrf": token, "mentor": 3, "name_column": 0, "phone_column": 1,
+            "email_column": 2, "country_column": 3,
+            "batch_token": re.search(rb'name="batch_token" value="([^"]+)"', preview.data)[1].decode(),
+        })
+        html = review.get_data(as_text=True)
+        self.assertIn("Alunos que serão atribuídos a Mentor 2", html)
+        self.assertIn("Linha 3", html)
+        self.assertIn("Linha 4", html)
+        self.assertNotIn(b"Clara Exemplo", second.get("/acompanhamento").data)
+        revision = re.search(rb'name="revision" value="([^"]+)"', review.data)[1].decode()
+        response = supervisor.post("/importar/confirmar", data={"_csrf": token, "revision": revision})
+        self.assertEqual(response.location, "/importar/resultado")
+        report = supervisor.get(response.location).get_data(as_text=True)
+        self.assertIn("1 aluno(s) adicionado(s)", report)
+        self.assertIn("2 linha(s) ignorada(s)", report)
+        self.assertIn("Linha;Motivo", supervisor.get("/importar/resultado.csv").get_data(as_text=True))
+        self.assertIn(b"Clara Exemplo", second.get("/acompanhamento").data)
+        self.assertNotIn(b"Clara Exemplo", first.get("/acompanhamento").data)
+        self.assertIn(b"12025550100", second.get("/alunos/3").data)
+        self.assertIn(b"Chile", second.get("/alunos/3").data)
+        replay = supervisor.post("/importar/confirmar", data={"_csrf": token, "revision": revision})
+        self.assertEqual(replay.location, "/importar")
+
+    def test_excel_import_updates_only_blank_contacts_of_selected_mentor(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/"))
+        supervisor.post("/alunos/1/editar", data={"_csrf": token, "name": "Ana Exemplo", "email": "ana@example.org"})
+        workbook = Workbook()
+        workbook.active.append(["Nome", "Telefone", "E-mail"])
+        workbook.active.append(["Ana Exemplo", 12025550104, "troca@example.org"])
+        workbook.active.append(["Bruno Exemplo", 12025550105, "bruno@example.org"])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        buffer.seek(0)
+        preview = supervisor.post("/importar", data={"_csrf": token, "file": (buffer, "alunos.xlsx")})
+        review = supervisor.post("/importar/revisar", data={
+            "_csrf": token, "mentor": 2, "name_column": 0, "phone_column": 1,
+            "email_column": 2, "update_contacts": "yes",
+            "batch_token": re.search(rb'name="batch_token" value="([^"]+)"', preview.data)[1].decode(),
+        })
+        self.assertIn(b"12025550104", review.data)
+        self.assertNotIn(b"troca@example.org", review.data)
+        revision = re.search(rb'name="revision" value="([^"]+)"', review.data)[1].decode()
+        result = supervisor.post("/importar/confirmar", data={"_csrf": token, "revision": revision}, follow_redirects=True)
+        self.assertIn(b"1 cadastro(s) atualizado(s)", result.data)
+        self.assertIn(b"1 linha(s) ignorada(s)", result.data)
+        self.assertIn(b"ana@example.org", first.get("/alunos/1").data)
+        self.assertIn(b"12025550104", first.get("/alunos/1").data)
+        self.assertNotIn(b"12025550105", second.get("/alunos/2").data)
 
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")

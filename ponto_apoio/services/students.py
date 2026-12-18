@@ -30,6 +30,17 @@ def clean_phone(value):
     return digits
 
 
+def valid_student_email(value):
+    return re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value) is not None
+
+
+def normalize_sheet_phone(value):
+    # Planilhas podem exportar números inteiros como texto com sufixo decimal.
+    if re.fullmatch(r"[0-9]+\.0+", value):
+        return value.split(".", 1)[0]
+    return value
+
+
 def duplicate_student(db, full_name, exclude_id=None):
     """Identifica nomes iguais entre alunos ativos, desconsiderando espaços e caixa."""
     normalized = " ".join(full_name.split()).casefold()
@@ -208,7 +219,7 @@ def merge_students(db, source_id, target_id):
     return True
 
 
-def read_sheet(upload, csv_separator="auto", include_line_numbers=False):
+def read_sheet(upload, csv_separator="auto", include_line_numbers=False, *, max_rows=None, max_columns=None):
     """Lê uma planilha CSV ou XLSX enviada pelo usuário."""
     filename = upload.filename.lower()
     raw = upload.read()
@@ -224,6 +235,10 @@ def read_sheet(upload, csv_separator="auto", include_line_numbers=False):
                     row = next(reader)
                 except StopIteration:
                     break
+                if max_rows is not None and len(rows) >= max_rows:
+                    raise ValueError("A planilha excede o limite de linhas da importação.")
+                if max_columns is not None and len(row) > max_columns:
+                    raise ValueError("A planilha excede o limite de colunas da importação.")
                 rows.append(row)
                 numbers.append(line)
             return rows, numbers
@@ -271,8 +286,23 @@ def read_sheet(upload, csv_separator="auto", include_line_numbers=False):
             raise ValueError("O CSV está malformado. Confira as aspas e o separador do arquivo.") from error
     if filename.endswith(".xlsx"):
         workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-        rows = [list(row) for row in workbook.active.iter_rows(values_only=True)]
-        workbook.close()
+        try:
+            sheet = workbook.active
+            if sheet is None:
+                raise ValueError("A planilha está vazia.")
+            if max_rows is not None and sheet.max_row and sheet.max_row > max_rows:
+                raise ValueError("A planilha excede o limite de linhas da importação.")
+            if max_columns is not None and sheet.max_column and sheet.max_column > max_columns:
+                raise ValueError("A planilha excede o limite de colunas da importação.")
+            rows = []
+            for row in sheet.iter_rows(values_only=True):
+                if max_rows is not None and len(rows) >= max_rows:
+                    raise ValueError("A planilha excede o limite de linhas da importação.")
+                if max_columns is not None and len(row) > max_columns:
+                    raise ValueError("A planilha excede o limite de colunas da importação.")
+                rows.append(list(row))
+        finally:
+            workbook.close()
         return (rows, list(range(1, len(rows) + 1))) if include_line_numbers else rows
     raise ValueError("Use um arquivo .xlsx ou .csv.")
 
@@ -329,9 +359,7 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
             skipped += 1
             continue
         phone = str(row[phone_index] or "").strip() if phone_index is not None and phone_index < len(row) else ""
-        # Algumas planilhas exportam números inteiros como texto terminado em .0.
-        if re.fullmatch(r"[0-9]+\.0+", phone):
-            phone = phone.split(".", 1)[0]
+        phone = normalize_sheet_phone(phone)
         email = str(row[email_index] or "").strip() if email_index is not None and email_index < len(row) else ""
         if candidates:
             student = candidates[0]
@@ -344,7 +372,7 @@ def import_students(db, rows, name_index, phone_index=None, email_index=None, er
                 errors.append(f"Linha {line_number}: telefone inválido; use números e formatação comum.")
             skipped += 1
             continue
-        if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        if email and not valid_student_email(email):
             if errors is not None:
                 errors.append(f"Linha {line_number}: e-mail inválido.")
             skipped += 1

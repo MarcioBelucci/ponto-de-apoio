@@ -15,6 +15,10 @@ from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
+from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
+from ponto_apoio.pilot_students import (
+    active_mentor, active_mentors, assign_student, insert_student, merge_candidates, register_pilot_students, student_profile,
+)
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
 from ponto_apoio.pilot_weekly import (
     FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, current_week, register_pilot_weekly,
@@ -48,7 +52,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS active_assignment ON assignments(student_id) W
 
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 PENDING_SECONDS = 600
-STUDENT_IDENTIFICATION_COLUMNS = {
+STUDENT_PROFILE_COLUMNS = {
+    "phone": "TEXT NOT NULL DEFAULT ''",
+    "email": "TEXT NOT NULL DEFAULT ''",
+    "program": "TEXT NOT NULL DEFAULT 'BIU MLP'",
+    "notes": "TEXT NOT NULL DEFAULT ''",
+    "merged_into": "INTEGER REFERENCES demo_students(id)",
     "country": "TEXT NOT NULL DEFAULT ''",
     "is_pc": "INTEGER NOT NULL DEFAULT 0 CHECK(is_pc IN (0, 1))",
     "is_cd": "INTEGER NOT NULL DEFAULT 0 CHECK(is_cd IN (0, 1))",
@@ -71,7 +80,7 @@ def create_pilot(config=None, email_auth=None):
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=4),
         SESSION_REFRESH_EACH_REQUEST=False,
-        MAX_CONTENT_LENGTH=16 * 1024,
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
     )
     app.config.update(config or {})
     if len(app.secret_key or "") < 32:
@@ -87,9 +96,9 @@ def create_pilot(config=None, email_auth=None):
     if os.getenv("RENDER") == "true" and not app.testing and not app.config["PILOT_DATABASE_URL"]:
         raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
     with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
-        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA)
+        db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA + IMPORT_SCHEMA)
         columns = {column[0] for column in db.execute("SELECT * FROM demo_students LIMIT 0").description}
-        for column, definition in STUDENT_IDENTIFICATION_COLUMNS.items():
+        for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:
                 db.execute(f"ALTER TABLE demo_students ADD COLUMN {column} {definition}")
         if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
@@ -217,14 +226,11 @@ def create_pilot(config=None, email_auth=None):
         if g.account["role"] != "supervisor":
             abort(403)
 
-        name = " ".join(request.form.get("name", "").split())
         mentor = request.form.get("mentor", type=int)
-        country = " ".join(request.form.get("country", "").split())
-        if len(country) > 80:
-            flash("Informe um país com até 80 caracteres.", "error")
-            return redirect(url_for("portfolio"))
-        if not name or len(name) > 100:
-            flash("Informe um nome de aluno fictício com até 100 caracteres.", "error")
+        try:
+            profile = student_profile(request.form)
+        except ValueError as error:
+            flash(str(error), "error")
             return redirect(url_for("portfolio"))
 
         db = get_db()
@@ -232,10 +238,7 @@ def create_pilot(config=None, email_auth=None):
             if not active_mentor(db, mentor):
                 flash("Selecione um mentor ativo para cadastrar o aluno.", "error")
                 return redirect(url_for("portfolio"))
-            student_id = db.execute(
-                "INSERT INTO demo_students(name, country) VALUES (?, ?) RETURNING id", (name, country),
-            ).fetchone()["id"]
-            db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
+            student_id = insert_student(db, profile, mentor)
 
         flash("Aluno cadastrado e atribuído ao mentor.", "success")
         return redirect(url_for("student_details", student_id=student_id))
@@ -245,22 +248,28 @@ def create_pilot(config=None, email_auth=None):
         db = get_db()
         supervisor = g.account["role"] == "supervisor"
         assignments = db.execute("""
-            SELECT a.id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
-                   s.country, s.is_pc, s.is_cd, d.week_start AS drop_week, d.reason AS drop_reason
+            WITH RECURSIVE linked(id) AS (
+                SELECT id FROM demo_students WHERE id=?
+                UNION ALL
+                SELECT s.id FROM demo_students s JOIN linked l ON s.merged_into=l.id WHERE ?
+            )
+            SELECT a.id, a.student_id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
+                   s.country, s.is_pc, s.is_cd, s.phone, s.email, s.program, s.notes, s.merged_into,
+                   d.week_start AS drop_week, d.reason AS drop_reason
             FROM assignments a JOIN accounts m ON a.mentor_id=m.id
             JOIN demo_students s ON a.student_id=s.id
             LEFT JOIN pilot_drops d ON d.assignment_id=a.id
-            WHERE a.student_id=? AND (? OR a.mentor_id=?)
-            ORDER BY a.id DESC
-        """, (student_id, supervisor, g.account["id"])).fetchall()
+            WHERE a.student_id IN (SELECT id FROM linked) AND (? OR a.mentor_id=?)
+            ORDER BY CASE WHEN a.student_id=? THEN 0 ELSE 1 END, a.id DESC
+        """, (student_id, supervisor, supervisor, g.account["id"], student_id)).fetchall()
         if not assignments:
             abort(404)
-        mentors = db.execute(
-            "SELECT id, name FROM accounts WHERE role='mentor' AND enabled=1 ORDER BY name"
-        ).fetchall() if supervisor else []
+        mentors = active_mentors(db) if supervisor else []
+        duplicates = merge_candidates(db, assignments[0]) if supervisor else []
         return render_template(
             "pilot/student.html", student_id=student_id, assignments=assignments,
-            supervisor=supervisor, mentors=mentors, weekly_history=assignment_history(db, assignments),
+            supervisor=supervisor, mentors=mentors, duplicates=duplicates,
+            weekly_history=assignment_history(db, assignments),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
@@ -275,7 +284,7 @@ def create_pilot(config=None, email_auth=None):
                     flash("Informe um país com até 80 caracteres.", "error")
                     return redirect(url_for("student_details", student_id=student_id))
                 changed = db.execute(
-                    "UPDATE demo_students SET country=? WHERE id=?", (country, student_id),
+                    "UPDATE demo_students SET country=? WHERE id=? AND merged_into IS NULL", (country, student_id),
                 ).rowcount
             else:
                 changed = db.execute("""
@@ -306,7 +315,7 @@ def create_pilot(config=None, email_auth=None):
                 abort(400)
             if mentor != assignment["mentor_id"]:
                 db.execute("UPDATE assignments SET ended_at=? WHERE id=?", (utc_timestamp(), assignment["id"]))
-                db.execute("INSERT INTO assignments(student_id, mentor_id) VALUES (?, ?)", (student_id, mentor))
+                assign_student(db, student_id, mentor)
                 flash("Aluno transferido.", "success")
         return redirect(url_for("student_details", student_id=student_id))
 
@@ -347,13 +356,9 @@ def create_pilot(config=None, email_auth=None):
     register_pilot_weekly(app, get_db)
     register_pilot_drops(app, get_db)
     register_pilot_board(app, get_db, current_week)
+    register_pilot_students(app, get_db)
+    register_pilot_import(app, get_db)
     return app
-
-
-def active_mentor(db, mentor_id):
-    return db.execute(
-        "SELECT 1 FROM accounts WHERE id=? AND role='mentor' AND enabled=1", (mentor_id,),
-    ).fetchone() is not None
 
 
 def seed_pilot(db, config):

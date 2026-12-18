@@ -1,0 +1,10 @@
+{% macro profile_fields(student=None) %}
+  <div class="form-grid">
+    <label>Nome do aluno<input name="name" maxlength="100" required value="{{ student.student if student else '' }}"></label>
+    <label>País<input name="country" maxlength="80" value="{{ student.country if student else '' }}"></label>
+    <label>Telefone<input type="tel" name="phone" maxlength="60" value="{{ student.phone if student else '' }}"></label>
+    <label>E-mail<input type="email" name="email" maxlength="254" value="{{ student.email if student else '' }}"></label>
+    <label>Programa<input name="program" maxlength="100" value="{{ student.program if student else 'BIU MLP' }}"></label>
+    <label>Observações<textarea rows="2" name="notes" maxlength="2000">{{ student.notes if student else '' }}</textarea></label>
+  </div>
+{% endmacro %}

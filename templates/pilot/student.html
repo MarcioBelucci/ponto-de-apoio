@@ -1,5 +1,6 @@
 {% extends 'pilot/base.html' %}
 {% from 'pilot/student_badges.html' import student_badges %}
+{% from 'pilot/student_profile_fields.html' import profile_fields %}
 {% block title %}{{ assignments[0].student }}{% endblock %}
 {% block content %}
   <div class="page-heading">
@@ -9,20 +10,33 @@
     </div>
     <a class="button" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
   </div>
-  {% if supervisor or not assignments[0].ended_at %}
+  {% set student = assignments[0] %}
+  {% if supervisor and not student.merged_into %}
+    <section class="panel" aria-labelledby="edit-student-title">
+      <h2 id="edit-student-title">Cadastro do aluno</h2>
+      <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        {{ profile_fields(student) }}
+        <button class="button primary" type="submit">Salvar cadastro</button>
+      </form>
+    </section>
+  {% elif not supervisor and not student.ended_at %}
+    <section class="panel" aria-labelledby="contact-title">
+      <h2 id="contact-title">Dados de contato</h2>
+      <p>Telefone · {{ student.phone or 'Não informado' }}</p>
+      <p>E-mail · {{ student.email or 'Não informado' }}</p>
+      <p>Programa · {{ student.program }}</p>
+      {% if student.notes %}<p>{{ student.notes }}</p>{% endif %}
+    </section>
     <section class="panel" aria-labelledby="identification-title">
       <h2 id="identification-title">Identificação do aluno</h2>
       <form method="post" action="{{ url_for('update_student_identification', student_id=student_id) }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        {% if supervisor %}
-          <label>País<input name="country" maxlength="80" value="{{ assignments[0].country }}"></label>
-        {% else %}
-          <input type="hidden" name="assignment_id" value="{{ assignments[0].id }}">
-          <div class="pilot-identification-checks">
-            <label><input type="checkbox" name="is_pc" value="1"{% if assignments[0].is_pc %} checked{% endif %}> PC</label>
-            <label><input type="checkbox" name="is_cd" value="1"{% if assignments[0].is_cd %} checked{% endif %}> C&amp;D</label>
-          </div>
-        {% endif %}
+        <input type="hidden" name="assignment_id" value="{{ student.id }}">
+        <div class="pilot-identification-checks">
+          <label><input type="checkbox" name="is_pc" value="1"{% if student.is_pc %} checked{% endif %}> PC</label>
+          <label><input type="checkbox" name="is_cd" value="1"{% if student.is_cd %} checked{% endif %}> C&amp;D</label>
+        </div>
         <button class="button primary" type="submit">Salvar identificação</button>
       </form>
     </section>
@@ -34,6 +48,7 @@
         <li>
           <strong>{{ assignment.mentor }}</strong>
           · {{ 'Encerrado · Somente leitura' if assignment.ended_at else 'Atribuição atual' }}
+          {% if assignment.student_id != student_id %}<small> · Cadastro conciliado</small>{% endif %}
           {% if assignment.drop_week %}
             <p>Desistência na semana de {{ assignment.drop_week }}{% if assignment.drop_reason %} · {{ assignment.drop_reason }}{% endif %}</p>
           {% endif %}
@@ -61,7 +76,46 @@
       {% endfor %}
     </ul>
   </section>
-  {% if supervisor and mentors and not assignments[0].ended_at %}
+  {% if supervisor and student.merged_into %}
+    <p><a class="button" href="{{ url_for('student_details', student_id=student.merged_into) }}">Abrir cadastro principal</a></p>
+  {% endif %}
+  {% if supervisor and not student.ended_at %}
+    <form method="post" action="{{ url_for('pilot_archive_student', student_id=student_id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="assignment_id" value="{{ student.id }}">
+      <button class="button" type="submit">Arquivar aluno</button>
+    </form>
+  {% elif supervisor and not student.merged_into and mentors %}
+    <section class="panel" aria-labelledby="restore-title">
+      <h2 id="restore-title">Reativar aluno</h2>
+      <form method="post" action="{{ url_for('pilot_restore_student', student_id=student_id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>Mentor responsável
+          <select name="mentor" required>
+            <option value="">Selecione um mentor</option>
+            {% for mentor in mentors %}<option value="{{ mentor.id }}">{{ mentor.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <button class="button primary" type="submit">Reativar aluno</button>
+      </form>
+    </section>
+  {% endif %}
+  {% if supervisor and duplicates %}
+    <section class="panel" aria-labelledby="merge-title">
+      <h2 id="merge-title">Conciliar duplicata</h2>
+      <form method="post" action="{{ url_for('pilot_merge_students', student_id=student_id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>Cadastro ativo de mesmo nome
+          <select name="target" required>
+            <option value="">Selecione o cadastro principal</option>
+            {% for candidate in duplicates %}<option value="{{ candidate.id }}">{{ candidate.name }} · {{ candidate.mentor }} · #{{ candidate.id }}</option>{% endfor %}
+          </select>
+        </label>
+        <button class="button primary" type="submit">Conciliar cadastros</button>
+      </form>
+    </section>
+  {% endif %}
+  {% if supervisor and mentors and not student.ended_at %}
     <section class="panel" aria-labelledby="transfer-title">
       <h2 id="transfer-title">Transferir aluno</h2>
       <form method="post" action="{{ url_for('transfer', student_id=student_id) }}">

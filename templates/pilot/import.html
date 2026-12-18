@@ -1,0 +1,66 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Importar alunos{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <h1>Importar alunos</h1>
+    <a class="button" href="{{ url_for('portfolio') }}">Voltar à carteira</a>
+  </div>
+  {% if not mentors %}
+    <p>Cadastre um mentor ativo antes de importar alunos.</p>
+  {% elif batch %}
+    <section class="panel">
+      <h2>Conferir colunas e atribuição</h2>
+      {% set selection = selected|default({}) %}
+      <form method="post" action="{{ url_for('pilot_review_import') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="batch_token" value="{{ token }}">
+        <div class="form-grid">
+          <label>Mentor responsável
+            <select name="mentor" required>
+              <option value="">Selecione um mentor</option>
+              {% for mentor in mentors %}
+                <option value="{{ mentor.id }}"{% if selection.get('mentor') == mentor.id|string %} selected{% endif %}>{{ mentor.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% for field, label in columns.items() %}
+            <label>Coluna de {{ label|lower }}
+              <select name="{{ field }}_column"{% if field == 'name' %} required{% endif %}>
+                <option value="">{{ 'Selecione a coluna' if field == 'name' else 'Não importar' }}</option>
+                {% for heading in batch.rows[0] %}
+                  <option value="{{ loop.index0 }}"{% if selection.get(field ~ '_column') == loop.index0|string %} selected{% endif %}>{{ heading or 'Coluna ' ~ loop.index }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          {% endfor %}
+        </div>
+        <label class="pilot-board-check"><input type="checkbox" name="update_contacts" value="yes"{% if selection.get('update_contacts') %} checked{% endif %}> Preencher telefone e e-mail em branco de alunos deste mentor</label>
+        <div class="pilot-table-scroll">
+          <table>
+            <thead><tr>{% for heading in batch.rows[0] %}<th scope="col">{{ heading or 'Coluna ' ~ loop.index }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in batch.rows[1:11] %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+        </div>
+        <button class="button primary" type="submit">Revisar importação</button>
+        <a class="button" href="{{ url_for('pilot_import_students') }}">Escolher outra planilha</a>
+      </form>
+    </section>
+  {% else %}
+    <section class="panel narrow">
+      <form method="post" enctype="multipart/form-data" action="{{ url_for('pilot_import_students') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label>Planilha de alunos fictícios<input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <label>Separador de CSV
+          <select name="csv_separator">
+            <option value="auto">Detectar automaticamente</option>
+            <option value="comma">Vírgula (,)</option>
+            <option value="semicolon">Ponto e vírgula (;)</option>
+            <option value="tab">Tabulação</option>
+          </select>
+        </label>
+        <p>A primeira linha deve conter os títulos das colunas. O limite é de 2.000 alunos por planilha.</p>
+        <button class="button primary" type="submit">Ver planilha</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}
