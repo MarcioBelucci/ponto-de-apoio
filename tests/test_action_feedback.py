@@ -84,7 +84,7 @@ class ActionFeedbackTests(unittest.TestCase):
             'documentation_pending': 'doc_initial',
         })
         html = response.get_data(as_text=True)
-        self.assertIn('21 aluno(s)', html)
+        self.assertIn('1–20 de 21 alunos', html)
         self.assertIn(
             f'week={week}&amp;q=aluno&amp;page=2&amp;outreach=none&amp;response=none'
             '&amp;documentation_pending=doc_initial', html,
@@ -136,6 +136,37 @@ class ActionFeedbackTests(unittest.TestCase):
         current_query = dict(query, week=current.isoformat(), documentation_pending='doc_initial')
         result = self.client.get('/weekly-outreach', query_string=current_query)
         self.assertIn('Nenhum aluno corresponde', result.get_data(as_text=True))
+
+    def test_compact_weekly_table_pages_preserve_search_filters_and_save(self):
+        week = monday(date.today()).isoformat()
+        for number in range(1, 121):
+            add_student(self.db, f"Fictício {number:03}")
+        self.db.commit()
+        query = {"week": week, "q": "ficticio", "documentation_pending": "doc_final"}
+        default = self.client.get("/weekly-outreach", query_string=query).get_data(as_text=True)
+        self.assertIn("1–20 de 120 alunos", default)
+        self.assertIn("1 de 6", default)
+        invalid = self.client.get("/weekly-outreach", query_string={**query, "page_size": 120}).get_data(as_text=True)
+        self.assertIn("1–20 de 120 alunos", invalid)
+
+        second = self.client.get("/weekly-outreach", query_string={**query, "page_size": 50, "page": 2}).get_data(as_text=True)
+        self.assertIn("51–100 de 120 alunos", second)
+        self.assertIn("2 de 3", second)
+        self.assertIn('<option value="50" selected>50 por página</option>', second)
+        self.assertIn('q=ficticio&amp;page=3&amp;page_size=50&amp;documentation_pending=doc_final', second)
+        self.assertIn('aria-label="DOC Significativa de Fictício 051"', second)
+        self.assertNotIn('aria-label="DOC Final de Fictício 050"', second)
+
+        student_id = self.db.execute("SELECT id FROM students WHERE full_name='Fictício 051'").fetchone()[0]
+        result = self.client.post(f"/weekly-outreach/{student_id}", data={
+            "_csrf_token": "token", **query, "page": 2, "page_size": 50, "response_status": "thanks",
+        }, follow_redirects=True)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn(b"page_size=50", result.request.query_string)
+        self.assertIn(b"documentation_pending=doc_final", result.request.query_string)
+        self.assertIn("51–100 de 120 alunos", result.get_data(as_text=True))
+        self.assertEqual(self.db.execute("SELECT response_status FROM weekly_outreach WHERE student_id=?",
+                                         (student_id,)).fetchone()[0], "thanks")
 
     def test_weekly_save_redirect_preserves_valid_filters(self):
         student_id = self.db.execute(

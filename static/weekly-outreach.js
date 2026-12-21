@@ -51,3 +51,8 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
     control.addEventListener('change', () => form.requestSubmit());
     form.querySelector('button').remove();
 }
+
+const weeklyPageSize = document.querySelector('[data-weekly-page-size]');
+if (weeklyPageSize) {
+    weeklyPageSize.addEventListener('change', () => weeklyPageSize.form.requestSubmit());
+}

@@ -14,6 +14,14 @@ from ponto_apoio.services.weekly_outreach import (
 )
 
 
+WEEKLY_PAGE_SIZES = (20, 50)
+WEEKLY_CHOICE_TONES = {
+    "outreach_type": {"weekly": "red", "personalized": "yellow", "ra": "green"},
+    "response_status": {"impactful": "yellow", "unanswered": "blue", "thanks": "red", "moderate": "lilac"},
+    "follow_up_day": {0: "yellow", 1: "yellow", 2: "blue", 3: "red", 4: "lilac"},
+}
+
+
 WEEKLY_FILTERS = {
     "outreach": ("Outreach principal", "outreach_type", {"none": "Sem registro", **OUTREACH_TYPES}),
     "response": ("Status da conversa", "response_status", {"none": "Sem status registrado", **RESPONSE_STATUSES}),
@@ -66,21 +74,26 @@ def register_weekly_outreach_routes(app):
             if matches_filters(row, filters)
             and all(term in normalize_search(row["full_name"]) for term in terms)
         ]
-        students, total, page, pages = paginate(filtered, request.args.get("page", type=int))
+        page_size = request.args.get("page_size", type=int)
+        if page_size not in WEEKLY_PAGE_SIZES:
+            page_size = WEEKLY_PAGE_SIZES[0]
+        students, total, page, pages = paginate(filtered, request.args.get("page", type=int), per_page=page_size)
         return render_template(
             "weekly_outreach.html", students=students, week=week, current_week=current_week,
             previous_week=previous_week, next_week=next_week, outreach_types=OUTREACH_TYPES,
             response_statuses=RESPONSE_STATUSES, follow_up_types=FOLLOW_UP_TYPES,
             documentation_fields=DOCUMENTATION_FIELDS, search=search, total=total, page=page, pages=pages,
-            filter_options=WEEKLY_FILTERS, filters=filters,
+            filter_options=WEEKLY_FILTERS, filters=filters, student_count=len(rows),
+            page_size=page_size, page_sizes=WEEKLY_PAGE_SIZES, field_tones=WEEKLY_CHOICE_TONES,
         )
 
     @app.post("/weekly-outreach/<int:student_id>")
     def update_weekly_outreach(student_id):
         week = monday(date.today())
+        page_size = request.form.get("page_size", type=int)
         destination = url_for(
             "weekly_outreach", q=request.form.get("q"), page=request.form.get("page"),
-            **selected_filters(request.form),
+            page_size=page_size if page_size in WEEKLY_PAGE_SIZES[1:] else None, **selected_filters(request.form),
         )
 
         def result(message, status=200):

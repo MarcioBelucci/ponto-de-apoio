@@ -1,11 +1,17 @@
 {% extends 'base.html' %}
 {% block title %}Acompanhamento semanal · Ponto de Apoio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='weekly-table.css') }}">{% endblock %}
 {% block content %}
+{% set page_size_param = page_size if page_size != page_sizes[0] else None %}
+{% macro week_url(date, page_number=None) -%}
+  {{ url_for('weekly_outreach', week=date.isoformat(), q=search, page=page_number, page_size=page_size_param, **filters) }}
+{%- endmacro %}
 {% macro autosave_fields() %}
   <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="week" value="{{ week.isoformat() }}">
   <input type="hidden" name="q" value="{{ search }}">
   <input type="hidden" name="page" value="{{ page }}">
+  <input type="hidden" name="page_size" value="{{ page_size }}">
   {% for name, value in filters.items() %}
     <input type="hidden" name="{{ name }}" value="{{ value }}">
   {% endfor %}
@@ -13,115 +19,146 @@
 <div class="page-heading">
   <div>
     <h1>Acompanhamento semanal</h1>
-    <p>Semana de {{ week.strftime('%d/%m/%Y') }}{% if week == current_week %} · Semana atual{% endif %}</p>
+    <p>Semana de {{ week.strftime('%d/%m/%Y') }}{% if week == current_week %} · Semana atual{% endif %} · <strong>{{ student_count }} {{ 'aluno' if student_count == 1 else 'alunos' }} na semana</strong></p>
   </div>
   <nav aria-label="Semanas">
-    {% if previous_week %}<a class="button" href="{{ url_for('weekly_outreach', week=previous_week.isoformat(), q=search, **filters) }}">Semana anterior</a>{% endif %}
+    {% if previous_week %}<a class="button" href="{{ week_url(previous_week) }}">Semana anterior</a>{% endif %}
     {% if next_week %}
-      <a class="button" href="{{ url_for('weekly_outreach', week=next_week.isoformat(), q=search, **filters) }}">Próxima semana</a>
-      <a class="button" href="{{ url_for('weekly_outreach', q=search, **filters) }}">Semana atual</a>
+      <a class="button" href="{{ week_url(next_week) }}">Próxima semana</a>
+      <a class="button" href="{{ week_url(current_week) }}">Semana atual</a>
     {% endif %}
   </nav>
 </div>
-<section class="panel">
-  <form method="get" action="{{ url_for('weekly_outreach') }}">
-    <input type="hidden" name="week" value="{{ week.isoformat() }}">
-    <div class="form-grid">
-      <label>Pesquisar aluno<input type="search" name="q" value="{{ search }}"></label>
-      {% for name, (label, _, options) in filter_options.items() %}
-        <label>{{ label }}
-          <select name="{{ name }}">
-            <option value="">Todos</option>
-            {% for value, option in options.items() %}
-              <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ option }}</option>
-            {% endfor %}
-          </select>
-        </label>
+<section class="panel weekly-workspace" aria-labelledby="weekly-list">
+  <h2 id="weekly-list" class="sr-only">Acompanhamento por aluno</h2>
+  <div class="weekly-controls">
+    <form method="get" action="{{ url_for('weekly_outreach') }}">
+      <input type="hidden" name="week" value="{{ week.isoformat() }}">
+      <input type="hidden" name="page_size" value="{{ page_size }}">
+      <div class="weekly-filters">
+        <label><span class="sr-only">Buscar aluno</span><input type="search" name="q" value="{{ search }}" placeholder="Buscar aluno"></label>
+        {% for name, (label, _, options) in filter_options.items() %}
+          <label><span class="sr-only">{{ label }}</span>
+            <select name="{{ name }}">
+              <option value="">{{ {'outreach': 'Outreach', 'documentation_pending': 'DOC pendente'}.get(name, label) }}</option>
+              {% for value, text in options.items() %}
+                <option value="{{ value }}"{% if filters.get(name) == value %} selected{% endif %}>{{ text }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endfor %}
+        <button class="button small" type="submit">Aplicar</button>
+        <a class="weekly-clear" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page_size=page_size_param) }}">Limpar filtros</a>
+      </div>
+    </form>
+    {% set pending = filters.get('documentation_pending') %}
+    <div class="weekly-shortcuts">
+      {% for label, query in (
+        ('Sem outreach registrado', {'outreach': 'none'}),
+        ('Não respondeu', {'response': 'unanswered'}),
+        ('Com follow-up', {'follow_up': 'any'})
+      ) %}
+        <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(),
+                 q=search, page_size=page_size_param, documentation_pending=pending, **query) }}">{{ label }}</a>
       {% endfor %}
     </div>
-    <button class="button primary" type="submit">Aplicar filtros</button>
-    <a class="button" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search) }}">Limpar filtros</a>
-  </form>
-  {% set pending = filters.get('documentation_pending') %}
-  <p>
-    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, outreach='none') }}">Sem outreach registrado</a>
-    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, response='unanswered') }}">Não respondeu</a>
-    <a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, documentation_pending=pending, follow_up='any') }}">Com follow-up</a>
-  </p>
+  </div>
   {% if students %}
-    <p>{{ total }} aluno(s)</p>
-    <table class="recipient-table" role="table">
-      <thead role="rowgroup"><tr role="row">
-        <th scope="col" role="columnheader">Aluno</th>
-        <th scope="col" role="columnheader">Outreach principal</th>
-        <th scope="col" role="columnheader">Status da conversa</th>
-        <th scope="col" role="columnheader">Follow-up</th>
-        <th scope="col" role="columnheader">Documentação</th>
-      </tr></thead>
-      <tbody role="rowgroup">
-        {% for student in students %}
-          {% set editable = week == current_week and student.active %}
-          <tr role="row">
-            <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong></td>
-            {% for field, field_label, options, empty_label in [
-              ('outreach_type', 'Outreach principal', outreach_types, 'Sem registro'),
-              ('response_status', 'Status da conversa', response_statuses, 'Sem status'),
-              ('follow_up_day', 'Follow-up', follow_up_types, 'Sem follow-up')
-            ] %}
-              <td role="cell">
-                <span class="recipient-label" aria-hidden="true">{{ field_label }}</span>
-                {% if editable %}
-                  <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
-                    {{ autosave_fields() }}
-                    <select name="{{ field }}" aria-label="{{ field_label }} de {{ student.full_name }}"{% if field == 'outreach_type' %} required{% endif %}>
-                      <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if student[field] is none %} selected{% endif %}>{{ empty_label }}</option>
-                      {% for value, label in options.items() %}
-                        <option value="{{ value }}"{% if student[field] == value %} selected{% endif %}>{{ label }}</option>
-                      {% endfor %}
-                    </select>
-                    <button class="button small" aria-label="Salvar {{ field_label | lower }} de {{ student.full_name }}">Salvar</button>
-                    <small role="status" aria-atomic="true"></small>
-                  </form>
-                {% else %}
-                  {{ options.get(student[field], empty_label) }}
-                {% endif %}
-              </td>
-            {% endfor %}
-            <td role="cell" class="weekly-documentation">
-              <span class="recipient-label" aria-hidden="true">Documentação</span>
-              {% if editable %}
-                {% for field, label in documentation_fields.items() %}
-                  <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
-                    {{ autosave_fields() }}
-                    <input type="hidden" name="documentation" value="{{ field }}">
-                    <label>
+    {% set short_labels = {
+      'outreach_type': {'weekly': 'Semanal', 'personalized': 'Personalizado'},
+      'response_status': {'impactful': 'Impacto', 'moderate': 'Moderada'},
+      'follow_up_day': {0: 'Personalizado', 2: 'Convite', 3: 'Parabéns'}
+    } %}
+    <div class="weekly-viewport" tabindex="0" role="region" aria-label="Tabela de acompanhamento com rolagem">
+      <table class="weekly-table">
+        <colgroup>
+          <col class="weekly-name-col">
+          <col><col><col>
+          <col class="weekly-doc-col" span="3">
+        </colgroup>
+        <thead><tr>
+          {% for label in ('Aluno', 'Outreach', 'Status da conversa', 'Follow-up', 'DOC Inicial', 'DOC Signif.', 'DOC Final') %}
+            <th scope="col">{{ label }}</th>
+          {% endfor %}
+        </tr></thead>
+        <tbody>
+          {% for student in students %}
+            {% set editable = week == current_week and student.active %}
+            <tr>
+              <th scope="row">
+                <strong>{{ student.full_name }}</strong>
+              </th>
+              {% for field, label, options in (
+                ('outreach_type', 'Outreach principal', outreach_types),
+                ('response_status', 'Status da conversa', response_statuses),
+                ('follow_up_day', 'Follow-up', follow_up_types)
+              ) %}
+                {% set tones = field_tones[field] %}
+                {% set choices = short_labels[field] %}
+                <td>
+                  {% if editable %}
+                    <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
+                      {{ autosave_fields() }}
+                      <select name="{{ field }}" class="weekly-choice" aria-label="{{ label }} de {{ student.full_name }}"{% if field == 'outreach_type' %} required{% endif %}>
+                        <option value=""{% if field == 'outreach_type' %} disabled{% endif %}{% if student[field] is none %} selected{% endif %}>Selecione</option>
+                        {% for value, text in options.items() %}
+                          <option value="{{ value }}"{% if student[field] == value %} selected{% endif %} data-tone="{{ tones[value] }}" title="{{ text }}">{{ choices.get(value, text) }}</option>
+                        {% endfor %}
+                      </select>
+                      <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
+                    </form>
+                  {% elif student[field] is not none %}
+                    <span class="weekly-choice" data-tone="{{ tones[student[field]] }}" title="{{ options[student[field]] }}">{{ choices.get(student[field], options[student[field]]) }}</span>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+              {% endfor %}
+              {% for field, label in documentation_fields.items() %}
+                <td class="weekly-doc">
+                  {% if editable %}
+                    <form method="post" data-autosave action="{{ url_for('update_weekly_outreach', student_id=student.id) }}">
+                      {{ autosave_fields() }}
+                      <input type="hidden" name="documentation" value="{{ field }}">
                       <input type="checkbox" name="documented" value="1" aria-label="{{ label }} de {{ student.full_name }}"{% if student[field] %} checked{% endif %}>
-                      {{ label }}
-                    </label>
-                    <button class="button small" aria-label="Salvar {{ label }} de {{ student.full_name }}">Salvar</button>
-                    <small role="status" aria-atomic="true"></small>
-                  </form>
-                {% endfor %}
-              {% else %}
-                <ul>
-                  {% for field, label in documentation_fields.items() %}
-                    <li>{{ label }} · {{ 'Feita' if student[field] else 'Pendente' }}</li>
-                  {% endfor %}
-                </ul>
-              {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% if pages > 1 %}
+                      <button class="button small">Salvar</button><small role="status" aria-atomic="true"></small>
+                    </form>
+                  {% elif student[field] %}
+                    <span class="weekly-doc-mark" aria-hidden="true">✓</span><span class="sr-only">{{ label }} · Feita</span>
+                  {% else %}
+                    <span aria-hidden="true">—</span><span class="sr-only">{{ label }} · Pendente</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>{% if filters or search %}Nenhum aluno corresponde à busca e aos filtros desta semana.{% else %}Nenhum aluno encontrado nesta semana.{% endif %}</p>
+  {% endif %}
+  <div class="weekly-footer">
+    {% if total %}<p>{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + students|length }} de {{ total }} alunos</p>{% endif %}
+    <form method="get" action="{{ url_for('weekly_outreach') }}">
+      <input type="hidden" name="week" value="{{ week.isoformat() }}">
+      {% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}
+      {% for name, value in filters.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <label><span class="sr-only">Alunos por página</span>
+        <select name="page_size" data-weekly-page-size>
+          {% for size in page_sizes %}<option value="{{ size }}"{% if page_size == size %} selected{% endif %}>{{ size }} por página</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button class="button small">Aplicar tamanho</button></noscript>
+    </form>
+    {% if total %}
       <nav aria-label="Páginas de alunos">
-        {% if page > 1 %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page-1, **filters) }}">Anterior</a>{% endif %}
-        <span>Página {{ page }} de {{ pages }}</span>
-        {% if page < pages %}<a class="button small" href="{{ url_for('weekly_outreach', week=week.isoformat(), q=search, page=page+1, **filters) }}">Próxima</a>{% endif %}
+        {% if page > 1 %}<a class="button small" aria-label="Página anterior" href="{{ week_url(week, page-1) }}">‹</a>{% endif %}
+        <span>{{ page }} de {{ pages }}</span>
+        {% if page < pages %}<a class="button small" aria-label="Próxima página" href="{{ week_url(week, page+1) }}">›</a>{% endif %}
       </nav>
     {% endif %}
-  {% else %}<p>{% if filters or search %}Nenhum aluno corresponde à busca e aos filtros desta semana.{% else %}Nenhum aluno encontrado nesta semana.{% endif %}</p>{% endif %}
+  </div>
 </section>
 <script src="{{ url_for('static', filename='weekly-outreach.js') }}" defer></script>
 {% endblock %}
