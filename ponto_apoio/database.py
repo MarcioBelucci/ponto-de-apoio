@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS sends (
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'opened', 'sent', 'skip')),
     opened_at TEXT,
     sent_at TEXT,
+    message_preview_at_send TEXT,
     UNIQUE(campaign_id, student_id),
     FOREIGN KEY(campaign_id) REFERENCES campaigns(id),
     FOREIGN KEY(student_id) REFERENCES students(id)
@@ -129,6 +130,19 @@ def init_db():
     columns = {row[1] for row in db.execute("PRAGMA table_info(campaigns)")}
     if "status" not in columns:
         db.execute("ALTER TABLE campaigns ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
+    send_columns = {row[1] for row in db.execute("PRAGMA table_info(sends)")}
+    if "message_preview_at_send" not in send_columns:
+        db.execute("ALTER TABLE sends ADD COLUMN message_preview_at_send TEXT")
+        # Use the preview available in the old database for earlier sends.
+        db.execute("""
+            UPDATE sends
+            SET message_preview_at_send = (
+                SELECT REPLACE(c.message_template, '{nome}', s.first_name)
+                FROM campaigns c, students s
+                WHERE c.id = sends.campaign_id AND s.id = sends.student_id
+            )
+            WHERE sent_at IS NOT NULL
+        """)
     weekly_columns = {row[1] for row in db.execute("PRAGMA table_info(weekly_outreach)")}
     if "follow_up_day" not in weekly_columns:
         db.execute("ALTER TABLE weekly_outreach ADD COLUMN follow_up_day INTEGER CHECK(follow_up_day BETWEEN 0 AND 4)")

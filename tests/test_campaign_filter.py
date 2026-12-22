@@ -85,6 +85,50 @@ class CampaignFilterTests(unittest.TestCase):
         self.assertIn("A semana mudou", response.json["message"])
         self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=1").fetchone()["status"], "pending")
 
+    def test_edit_campaign_preserves_sent_history_and_updates_pending_preview(self):
+        url = f"/campaigns/{self.campaign}"
+        edit_url = url + "/edit?q=aluno&status=all&page=2"
+        send_url = url + "/students/21/status"
+        self.client.post(send_url, data={"_csrf_token": "token", "status": "sent"})
+        saved_send = dict(self.db.execute("SELECT * FROM sends WHERE student_id=21").fetchone())
+        self.assertIn(b"Editar outreach", self.client.get(url).data)
+        form = self.client.get(edit_url).get_data(as_text=True)
+        self.assertIn('value="Campanha"', form)
+        self.assertIn("Olá, {nome}", form)
+
+        invalid = self.client.post(edit_url, data={
+            "_csrf_token": "token", "title": "Rascunho", "message_template": " ",
+        })
+        self.assertIn('value="Rascunho"', invalid.get_data(as_text=True))
+        self.assertEqual(self.db.execute("SELECT title FROM campaigns").fetchone()["title"], "Campanha")
+        updated = self.client.post(edit_url, data={
+            "_csrf_token": "token", "title": "Campanha revisada", "message_template": "Bem-vindo, {nome}!",
+        }, follow_redirects=True)
+        self.assertEqual(updated.request.path, url)
+        self.assertEqual(updated.request.args.to_dict(), {"q": "aluno", "status": "all", "page": "2"})
+        html = updated.get_data(as_text=True)
+        self.assertIn("<h1>Campanha revisada</h1>", html)
+        self.assertIn("1 de 26 enviados", html)
+        self.assertIn("Olá, Aluno</span>", html)
+        self.assertIn("Bem-vindo, Aluno!</span>", html)
+        self.client.post(send_url, data={"_csrf_token": "token", "status": "sent"})
+        self.assertEqual(dict(self.db.execute("SELECT * FROM sends WHERE student_id=21").fetchone()), saved_send)
+
+        self.client.post(url + "/students/22/status", data={"_csrf_token": "token", "status": "sent"})
+        new_send = self.db.execute("SELECT * FROM sends WHERE student_id=22").fetchone()
+        self.assertEqual(new_send["message_preview_at_send"], "Bem-vindo, Aluno!")
+
+    def test_archived_campaign_cannot_be_edited(self):
+        url = f"/campaigns/{self.campaign}"
+        self.client.post(url + "/archive", data={"_csrf_token": "token"})
+        self.assertNotIn(b"Editar outreach", self.client.get(url + "/archive-view").data)
+        self.assertEqual(self.client.get(url + "/edit").status_code, 302)
+        response = self.client.post(url + "/edit", data={
+            "_csrf_token": "token", "title": "Campanha revisada", "message_template": "Nova mensagem",
+        })
+        self.assertEqual(response.location, "/campaigns")
+        self.assertEqual(self.db.execute("SELECT title FROM campaigns").fetchone()["title"], "Campanha")
+
     def test_page_is_clamped_and_status_filter_works(self):
         url = f'/campaigns/{self.campaign}'
         response = self.client.get(url + '?page=999')

@@ -58,10 +58,18 @@ def create_campaign(db, title, message_template):
     return campaign_id
 
 
+def edit_campaign(db, campaign_id, title, message_template):
+    """Atualiza o título e a mensagem-base no mesmo outreach."""
+    return db.execute(
+        "UPDATE campaigns SET title=?, message_template=? WHERE id=? AND archived_at IS NULL",
+        (title, message_template, campaign_id),
+    ).rowcount > 0
+
+
 def list_campaign_students(db, campaign_id):
     return db.execute(
         """
-        SELECT s.*, se.status, se.opened_at, se.sent_at
+        SELECT s.*, se.status, se.opened_at, se.sent_at, se.message_preview_at_send
         FROM sends se
         JOIN students s ON s.id = se.student_id
         WHERE se.campaign_id = ?
@@ -76,14 +84,22 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
     cursor = db.execute(
         """
         UPDATE sends
-        SET status=?,
-            opened_at=CASE WHEN ?='opened' THEN ? ELSE opened_at END,
-            sent_at=CASE WHEN ?='sent' AND (status<>'sent' OR sent_at IS NULL) THEN ? ELSE sent_at END
-        WHERE campaign_id=? AND student_id=?
-          AND EXISTS (SELECT 1 FROM campaigns WHERE id=? AND archived_at IS NULL)
-          AND EXISTS (SELECT 1 FROM students WHERE id=? AND active=1)
+        SET status=:status,
+            opened_at=CASE WHEN :status='opened' THEN :timestamp ELSE opened_at END,
+            sent_at=CASE WHEN :status='sent' AND (status<>'sent' OR sent_at IS NULL) THEN :timestamp ELSE sent_at END,
+            message_preview_at_send=CASE
+                WHEN :status='sent' AND (status<>'sent' OR sent_at IS NULL) THEN (
+                    SELECT REPLACE(c.message_template, '{nome}', s.first_name)
+                    FROM campaigns c, students s
+                    WHERE c.id=:campaign_id AND s.id=:student_id
+                )
+                ELSE message_preview_at_send
+            END
+        WHERE campaign_id=:campaign_id AND student_id=:student_id
+          AND EXISTS (SELECT 1 FROM campaigns WHERE id=:campaign_id AND archived_at IS NULL)
+          AND EXISTS (SELECT 1 FROM students WHERE id=:student_id AND active=1)
         """,
-        (status, status, timestamp, status, timestamp, campaign_id, student_id, campaign_id, student_id),
+        dict(status=status, timestamp=timestamp, campaign_id=campaign_id, student_id=student_id),
     )
     return cursor.rowcount > 0
 

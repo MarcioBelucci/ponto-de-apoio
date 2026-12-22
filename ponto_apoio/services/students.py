@@ -173,9 +173,15 @@ def merge_students(db, source_id, target_id):
             db.execute("UPDATE sends SET student_id=? WHERE id=?", (target_id, send["id"]))
         else:
             status = "sent" if "sent" in (send["status"], other["status"]) else other["status"]
-            sent_at = (other["sent_at"] if other["status"] == "sent" else send["sent_at"]) if status == "sent" else (other["sent_at"] or send["sent_at"])
-            db.execute("UPDATE sends SET status=?, sent_at=?, opened_at=? WHERE id=?",
-                       (status, sent_at, other["opened_at"] or send["opened_at"], other["id"]))
+            if status == "sent":
+                selected_send = other if other["status"] == "sent" else send
+            else:
+                selected_send = other if other["sent_at"] else send
+            db.execute(
+                "UPDATE sends SET status=?, sent_at=?, message_preview_at_send=?, opened_at=? WHERE id=?",
+                (status, selected_send["sent_at"], selected_send["message_preview_at_send"],
+                 other["opened_at"] or send["opened_at"], other["id"]),
+            )
             db.execute("DELETE FROM sends WHERE id=?", (send["id"],))
     for contact in source_contacts:
         other = db.execute("SELECT id FROM weekly_contacts WHERE week_start=? AND day=? AND student_id=?",

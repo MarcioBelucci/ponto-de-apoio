@@ -11,6 +11,7 @@ from ponto_apoio.services.campaigns import (
     archive_campaign,
     campaign_by_id,
     create_campaign,
+    edit_campaign as update_campaign,
     list_campaign_students,
     list_campaigns,
     restore_campaign,
@@ -97,6 +98,38 @@ def register_campaign_routes(app):
         db.commit()
         flash("Outreach criado.", "success")
         return redirect(url_for("campaign_detail", campaign_id=campaign_id))
+
+    @app.route("/campaigns/<int:campaign_id>/edit", methods=["GET", "POST"])
+    def edit_campaign(campaign_id):
+        db = get_db()
+        campaign = campaign_by_id(db, campaign_id)
+        if not campaign:
+            flash("Outreach não encontrado ou arquivado.", "error")
+            return redirect(url_for("campaigns"))
+
+        detail_url = url_for(
+            "campaign_detail", campaign_id=campaign_id, q=request.args.get("q"),
+            status=request.args.get("status"), page=request.args.get("page", type=int),
+        )
+        title, message_template = campaign["title"], campaign["message_template"]
+        if request.method == "POST":
+            title = request.form.get("title", "").strip()
+            message_template = request.form.get("message_template", "").strip()
+            if not title or not message_template:
+                flash("Informe o título e a mensagem do outreach.", "error")
+            else:
+                updated = update_campaign(db, campaign_id, title, message_template)
+                db.commit()
+                if not updated:
+                    flash("Outreach não encontrado ou arquivado.", "error")
+                    return redirect(url_for("campaigns"))
+                flash("Outreach atualizado.", "success")
+                return redirect(detail_url)
+
+        return render_template(
+            "campaign_form.html", editing=True, cancel_url=detail_url,
+            title=title, message_template=message_template,
+        )
 
     @app.route("/campaigns/<int:campaign_id>")
     def campaign_detail(campaign_id):
