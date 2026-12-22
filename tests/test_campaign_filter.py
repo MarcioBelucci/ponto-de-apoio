@@ -142,6 +142,31 @@ class CampaignFilterTests(unittest.TestCase):
         self.assertEqual([name[0] for name in names], ["Novo ativo"])
         self.assertEqual(dict(self.db.execute("SELECT * FROM sends WHERE student_id=1").fetchone()), saved_send)
 
+    def test_simplified_recipient_menu_preserves_legacy_open_status(self):
+        url = f"/campaigns/{self.campaign}"
+        self.db.execute(
+            "UPDATE sends SET status='opened', opened_at='2026-11-20T15:00:00' WHERE student_id=1"
+        )
+        self.db.commit()
+        legacy = self.client.get(url + "?status=opened").get_data(as_text=True)
+        self.assertIn('<span class="badge opened">Aberto</span>', legacy)
+        self.assertIn("Mais ações", legacy)
+        self.assertIn("Voltar para pendente", legacy)
+        self.assertNotIn('<button name="status" value="opened">', legacy)
+
+        rejected = self.client.post(
+            url + "/students/1/status", data={"_csrf_token": "token", "status": "opened"},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.client.post(url + "/students/1/status", data={"_csrf_token": "token", "status": "skip"})
+        skipped = self.client.get(url + "?status=skip").get_data(as_text=True)
+        self.assertIn("Voltar para pendente", skipped)
+        self.assertNotIn('data-campaign-mark-sent', skipped)
+        self.client.post(url + "/students/1/status", data={"_csrf_token": "token", "status": "pending"})
+        row = self.db.execute("SELECT status, opened_at FROM sends WHERE student_id=1").fetchone()
+        self.assertEqual(tuple(row), ("pending", "2026-11-20T15:00:00"))
+
     def test_archived_campaign_cannot_be_edited(self):
         url = f"/campaigns/{self.campaign}"
         self.client.post(url + "/archive", data={"_csrf_token": "token"})

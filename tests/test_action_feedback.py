@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
-from ponto_apoio.services.weekly_goals import add_contact, ensure_week, monday, week_summary
+from ponto_apoio.services.weekly_goals import ensure_week, monday, week_summary
 from ponto_apoio.services.students import add_student
 from ponto_apoio.services.campaigns import create_campaign, archive_campaign
 
@@ -251,7 +251,6 @@ class ActionFeedbackTests(unittest.TestCase):
         select('0')
         select('0')
         self.assertEqual(goal_counts(), [1, 0, 0])
-        self.assertFalse(add_contact(self.db, week, 0, student))
         self.assertIn(b'value="0" selected', self.client.get('/weekly-outreach').data)
 
         select('2', expected_status=409)
@@ -296,7 +295,6 @@ class ActionFeedbackTests(unittest.TestCase):
         self.assertEqual([goal['completed'] for goal in goals], [2, 0, 0])
         self.assertEqual(goals[0]['target'], 6)
         self.assertEqual(len(goals[0]['contacts']), 2)
-        self.assertFalse(add_contact(self.db, week, 1, students[0]["id"]))
         with patch('ponto_apoio.routes.dashboard.get_db', return_value=self.db):
             page = self.client.get('/').get_data(as_text=True)
             self.assertIn('2 de 6', page)

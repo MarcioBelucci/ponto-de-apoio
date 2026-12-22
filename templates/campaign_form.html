@@ -12,7 +12,7 @@
       {% if editing %}
         <p class="hint">A nova mensagem-base será usada nos próximos envios. Os envios registrados continuam no histórico.</p>
       {% else %}
-        <p class="hint">A mensagem não é enviada automaticamente. Ela será aberta no WhatsApp Desktop para sua revisão.</p>
+        <p class="hint">Revise a mensagem no WhatsApp antes de enviá-la.</p>
       {% endif %}
       <button class="button primary">{{ 'Salvar alterações' if editing else 'Criar outreach' }}</button>
       <a class="button" href="{{ cancel_url if editing else url_for('campaigns') }}">Cancelar</a>

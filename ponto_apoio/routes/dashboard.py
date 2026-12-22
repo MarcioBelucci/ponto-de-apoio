@@ -7,7 +7,7 @@ from flask import flash, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.services.campaigns import list_campaigns, weekly_campaign_sends
 from ponto_apoio.services.weekly_goals import (
-    GOAL_DAYS, add_contact, ensure_week, monday, remove_contact, set_targets, week_summary,
+    GOAL_DAYS, ensure_week, monday, remove_contact, set_targets, week_summary,
 )
 
 
@@ -27,8 +27,6 @@ def register_dashboard_routes(app):
             week = current_week
         if week > current_week:
             week = current_week
-        if week == current_week:
-            ensure_week(db, week)
         goals = week_summary(db, week)
         today_day = 0 if today.weekday() == 1 else today.weekday()
         today_goal = next((goal for goal in goals if goal["day"] == today_day), None)
@@ -55,27 +53,6 @@ def register_dashboard_routes(app):
             previous_week=week - timedelta(days=7),
             next_week=week + timedelta(days=7),
         )
-
-    @app.post("/weekly-goals/contact")
-    def add_weekly_contact():
-        try:
-            day = int(request.form.get("day", ""))
-            student_id = int(request.form.get("student_id", ""))
-            if day not in range(4) or student_id <= 0:
-                raise ValueError
-        except ValueError:
-            flash("Não foi possível atualizar a atividade.", "error")
-            return redirect(url_for("dashboard"))
-        db = get_db()
-        week = monday(date.today())
-        ensure_week(db, week)
-        changed = add_contact(db, week, day, student_id)
-        db.commit()
-        if not changed:
-            flash("Meta já atingida, aluno inválido ou já registrado nesta atividade da semana.", "error")
-        else:
-            flash("Contato registrado.", "success")
-        return redirect(url_for("dashboard") + "#weekly-goals")
 
     @app.post('/weekly-goals/contact/<int:contact_id>/remove')
     def remove_weekly_contact(contact_id):

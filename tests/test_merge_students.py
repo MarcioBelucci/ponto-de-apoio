@@ -8,7 +8,7 @@ from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
 from ponto_apoio.services.students import add_student, archive_student, import_students
 from ponto_apoio.services.campaigns import create_campaign
-from ponto_apoio.services.weekly_goals import ensure_week, add_contact
+from ponto_apoio.services.weekly_goals import ensure_week
 
 
 class MergeTests(unittest.TestCase):
@@ -22,12 +22,18 @@ class MergeTests(unittest.TestCase):
         self.campaign = create_campaign(self.db, 'Teste', 'Olá')
         week = date(2026, 11, 23)
         ensure_week(self.db, week)
-        add_contact(self.db, week, 0, self.source)
+        self.db.execute(
+            "INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+            (week.isoformat(), 0, self.source),
+        )
         self.db.execute("UPDATE sends SET status='sent', sent_at='2026-11-23T10:00:00' WHERE student_id=?", (self.source,))
         archive_student(self.db, self.source, '2026-11-24')
         add_student(self.db, 'Ana Silva', phone='222')
         self.target = self.db.execute('SELECT MAX(id) FROM students').fetchone()[0]
-        add_contact(self.db, week, 0, self.target)
+        self.db.execute(
+            "INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+            (week.isoformat(), 0, self.target),
+        )
         self.db.commit()
         with patch('ponto_apoio.init_database'):
             app = create_app()

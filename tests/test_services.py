@@ -5,7 +5,7 @@ from datetime import date
 from ponto_apoio.database import SCHEMA
 from ponto_apoio.services.campaigns import create_campaign, set_campaign_status, archive_campaign, list_campaigns, campaign_by_id, restore_campaign
 from ponto_apoio.services.students import add_student, import_students, clean_phone, duplicate_student, list_active_students, list_students, archive_student, restore_student
-from ponto_apoio.services.weekly_goals import add_contact, remove_contact, week_summary, change_count, ensure_week
+from ponto_apoio.services.weekly_goals import remove_contact, week_summary, ensure_week
 
 
 class ServiceTests(unittest.TestCase):
@@ -32,15 +32,6 @@ class ServiceTests(unittest.TestCase):
         result = import_students(self.db, [['ana silva'], [' Bruno Souza '], ['']], 0)
         self.assertEqual(result, (1, 1))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM students').fetchone()[0], 2)
-
-    def test_weekly_count_stays_within_bounds(self):
-        week = date(2026, 11, 23)
-        ensure_week(self.db, week)
-        self.assertFalse(change_count(self.db, week, 0, -1))
-        for _ in range(5):
-            self.assertTrue(change_count(self.db, week, 0, 1))
-        self.assertFalse(change_count(self.db, week, 0, 1))
-        self.assertTrue(change_count(self.db, week, 0, -1))
 
     def test_phone_validation(self):
         self.assertEqual(clean_phone(''), '')
@@ -101,15 +92,16 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNotNone(student)
         self.assertIsNone(duplicate_student(self.db, 'Ana Silva', student['id']))
 
-    def test_weekly_contacts_allow_followups_and_preserve_old_counts(self):
+    def test_weekly_summary_preserves_manual_contacts_and_old_totals(self):
         week = date(2026, 11, 23)
         ensure_week(self.db, week)
-        change_count(self.db, week, 0, 1)
+        self.db.execute("UPDATE weekly_goals SET completed=1 WHERE week_start=? AND day=0", (week.isoformat(),))
         add_student(self.db, 'João Silva')
         student_id = self.db.execute('SELECT id FROM students').fetchone()[0]
-        self.assertTrue(add_contact(self.db, week, 0, student_id))
-        self.assertFalse(add_contact(self.db, week, 0, student_id))
-        self.assertTrue(add_contact(self.db, week, 2, student_id))
+        self.db.executemany(
+            "INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+            [(week.isoformat(), day, student_id) for day in (0, 2)],
+        )
         goals = week_summary(self.db, week)
         self.assertEqual((goals[0]['completed'], goals[0]['legacy']), (2, 1))
         self.assertEqual(goals[1]['completed'], 1)
@@ -117,16 +109,6 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(remove_contact(self.db, date(2026, 11, 16), contact_id))
         self.assertTrue(remove_contact(self.db, week, contact_id))
         self.assertEqual(week_summary(self.db, week)[0]['completed'], 1)
-
-    def test_contacts_cannot_exceed_daily_target(self):
-        week = date(2026, 11, 23)
-        ensure_week(self.db, week)
-        for name in ('Ana', 'Bruno', 'Clara', 'Daniel'):
-            add_student(self.db, name)
-            student_id = self.db.execute('SELECT id FROM students WHERE full_name=?', (name,)).fetchone()[0]
-            self.assertEqual(add_contact(self.db, week, 2, student_id), name != 'Daniel')
-        goal = week_summary(self.db, week)[1]
-        self.assertEqual((goal['completed'], goal['target']), (3, 3))
 
 
 if __name__ == '__main__':

@@ -102,7 +102,6 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
         """
         UPDATE sends
         SET status=:status,
-            opened_at=CASE WHEN :status='opened' THEN :timestamp ELSE opened_at END,
             sent_at=CASE WHEN :status='sent' AND (status<>'sent' OR sent_at IS NULL) THEN :timestamp ELSE sent_at END,
             message_preview_at_send=CASE
                 WHEN :status='sent' AND (status<>'sent' OR sent_at IS NULL) THEN (

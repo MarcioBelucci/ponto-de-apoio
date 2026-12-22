@@ -8,4 +8,4 @@
 
 Em um outreach com alunos fictícios, use **Abrir no WhatsApp Web**, volte à aba do Ponto de Apoio e repita para outro aluno. A extensão abre o WhatsApp Web no primeiro clique se ainda não houver uma aba no perfil. Os próximos cliques reaproveitam a mesma aba, inclusive ao alternar entre a versão local e a hospedada.
 
-Revise e envie a mensagem pelo próprio WhatsApp. Depois, volte ao outreach e marque o envio no Ponto de Apoio. **Abrir no WhatsApp Desktop** continua disponível no menu de cada aluno.
+Revise e envie a mensagem pelo próprio WhatsApp. Depois, volte ao outreach e marque o envio no Ponto de Apoio. **Abrir no WhatsApp Desktop** continua disponível em **Mais ações**, no menu de cada aluno.

@@ -1,6 +1,6 @@
 # Central de Outreaches MLP
 
-Aplicação local para organizar alunos, criar outreaches e abrir mensagens personalizadas no WhatsApp Desktop.
+Aplicação local para organizar alunos, criar outreaches e abrir mensagens personalizadas no WhatsApp.
 
 ## Primeira instalação
 
@@ -40,13 +40,13 @@ O inicializador e o restaurador usam uma trava compartilhada para evitar acesso 
 
 ## Como usar
 
-- Importe uma planilha `.xlsx` ou `.csv` com os nomes dos alunos e, opcionalmente, telefones e e-mails. Selecione as colunas na prévia. Para o WhatsApp, inclua o código do país; ele não é acrescentado nem verificado automaticamente. O sufixo decimal `.0` de números inteiros é removido. Linhas com contatos inválidos a importar são informadas e ignoradas. Por padrão, nomes já ativos são ignorados.
+- Em **Alunos → Importar planilha**, importe uma planilha `.xlsx` ou `.csv` com os nomes dos alunos e, opcionalmente, telefones e e-mails. Selecione as colunas na prévia. Para o WhatsApp, inclua o código do país; ele não é acrescentado nem verificado automaticamente. O sufixo decimal `.0` de números inteiros é removido. Linhas com contatos inválidos a importar são informadas e ignoradas. Por padrão, nomes já ativos são ignorados.
 - Para CSV, salve o arquivo em UTF-8. O sistema reconhece vírgula, ponto e vírgula e tabulação; se necessário, escolha o separador na tela. Confira a prévia antes de confirmar.
 - Para completar cadastros existentes, marque **Preencher telefones e e-mails em branco de alunos já cadastrados**. Confira as alterações propostas e confirme. A atualização exige uma correspondência única pelo nome completo e preserva os contatos já preenchidos.
 - Após importar, confira as linhas ignoradas e seus motivos. O relatório pode ser baixado em CSV e fica acessível na sessão por até 24 horas.
 - Preencha ou corrija o telefone e o e-mail de cada aluno na tela **Alunos** quando necessário.
 - Crie um outreach e use `{nome}` onde a mensagem deve incluir o primeiro nome do aluno.
-- Em um outreach, use **Abrir no WhatsApp Web**. Com a extensão do Chrome ativa, o botão reaproveita a aba do WhatsApp Web. Use **Mais → Abrir no WhatsApp Desktop** para abrir a conversa no aplicativo instalado no Windows. Confirme o envio no WhatsApp e então marque o aluno como enviado no sistema.
+- Em um outreach, use **Abrir no WhatsApp Web**. Com a extensão do Chrome ativa, o botão reaproveita a aba do WhatsApp Web. Use **Mais ações → Abrir no WhatsApp Desktop** para abrir a conversa no aplicativo instalado no Windows. Confirme o envio no WhatsApp e então marque o aluno como enviado no sistema.
 - Enquanto o outreach estiver **Em andamento**, alunos adicionados posteriormente serão incluídos nele automaticamente. Ao fim da semana, clique em **Encerrar outreach** para preservar sua lista de destinatários. Ao reabrir a campanha, os alunos ativos que faltavam na lista são incluídos automaticamente.
 - Alunos arquivados permanecem no histórico dos outreaches, mas suas ações de envio e alteração de situação ficam desabilitadas até a reativação.
 - Registre o follow-up na tela **Acompanhamento**. O painel **Metas da semana** mostra os alunos de cada meta e atualiza os totais conforme o tipo escolhido. Os registros antigos sem aluno identificado permanecem no total.

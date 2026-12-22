@@ -165,7 +165,7 @@ def register_campaign_routes(app):
             return redirect(target)
 
         status = request.form.get("status")
-        if status not in SEND_STATUSES:
+        if status not in {"pending", "sent", "skip"}:
             return failure("Situação inválida.")
         timestamp = datetime.now()
         week = monday(timestamp.date())

@@ -7,7 +7,7 @@ from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
 from ponto_apoio.services.students import add_student, archive_student
 from ponto_apoio.services.campaigns import create_campaign, archive_campaign
-from ponto_apoio.services.weekly_goals import ensure_week, add_contact
+from ponto_apoio.services.weekly_goals import ensure_week
 
 
 class StudentHistoryTests(unittest.TestCase):
@@ -34,11 +34,17 @@ class StudentHistoryTests(unittest.TestCase):
         archive_campaign(self.db, campaign, '2026-11-26')
         week = date(2026, 11, 23)
         ensure_week(self.db, week)
-        add_contact(self.db, week, 2, self.student)
+        self.db.execute(
+            "INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+            (week.isoformat(), 2, self.student),
+        )
         archive_student(self.db, self.student, '2026-11-26')
         add_student(self.db, 'Outra Pessoa')
         other = self.db.execute("SELECT id FROM students WHERE full_name='Outra Pessoa'").fetchone()[0]
-        add_contact(self.db, week, 3, other)
+        self.db.execute(
+            "INSERT INTO weekly_contacts (week_start, day, student_id) VALUES (?, ?, ?)",
+            (week.isoformat(), 3, other),
+        )
         response = self.client.get(f'/students/{self.student}/history')
         self.assertEqual(response.status_code, 200)
         self.assertIn('João Silva'.encode(), response.data)
