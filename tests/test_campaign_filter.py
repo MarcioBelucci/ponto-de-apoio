@@ -1,11 +1,13 @@
 import sqlite3
 import unittest
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from ponto_apoio import create_app
 from ponto_apoio.database import SCHEMA
 from ponto_apoio.services.students import add_student
 from ponto_apoio.services.campaigns import create_campaign
+from ponto_apoio.services.weekly_goals import monday
 
 
 class CampaignFilterTests(unittest.TestCase):
@@ -48,6 +50,40 @@ class CampaignFilterTests(unittest.TestCase):
         self.assertIn(b'1 de 26 enviados', response.data)
         self.assertIn('Nenhum destinatário encontrado'.encode(), response.data)
         self.assertNotIn('João Silva'.encode(), response.data)
+
+    def test_ajax_sent_refreshes_count_and_refills_pending_page(self):
+        url = f"/campaigns/{self.campaign}/students/5/status?q=aluno&filter_status=pending&page=1"
+        week = monday(date.today()).isoformat()
+        result = self.client.post(url, data={
+            "_csrf_token": "token", "week": week, "status": "sent", "outreach_type": "ra",
+        }, headers={"Accept": "application/json"})
+        self.assertEqual(result.status_code, 200)
+        payload = result.json
+        self.assertEqual((payload["sent_total"], payload["total"], payload["filtered_total"], payload["page"]),
+                         (1, 26, 24, 1))
+        rows = payload["recipient_html"]
+        self.assertNotIn("Aluno 04</strong>", rows)
+        self.assertIn("Aluno 20</strong>", rows)
+        self.assertIn("q=aluno&amp;status=pending&amp;page=2", rows)
+        with self.client.session_transaction() as session:
+            self.assertFalse(session.get("_flashes"))
+        record = self.db.execute("SELECT outreach_type FROM weekly_outreach WHERE student_id=5").fetchone()
+        self.assertEqual(record["outreach_type"], "ra")
+
+        updated = self.client.post(url.replace("filter_status=pending", "filter_status=all"), data={
+            "_csrf_token": "token", "week": week, "status": "sent", "outreach_type": "ra",
+        }, headers={"Accept": "application/json"})
+        self.assertIn('data-recipient-id="5" data-recipient-status="sent"', updated.json["recipient_html"])
+        self.assertEqual(updated.json["sent_total"], 1)
+
+    def test_ajax_stale_week_leaves_recipient_and_counter_unchanged(self):
+        stale = monday(date.today()) - timedelta(weeks=1)
+        response = self.client.post(f"/campaigns/{self.campaign}/students/1/status", data={
+            "_csrf_token": "token", "week": stale.isoformat(), "status": "sent", "outreach_type": "ra",
+        }, headers={"Accept": "application/json"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("A semana mudou", response.json["message"])
+        self.assertEqual(self.db.execute("SELECT status FROM sends WHERE student_id=1").fetchone()["status"], "pending")
 
     def test_page_is_clamped_and_status_filter_works(self):
         url = f'/campaigns/{self.campaign}'

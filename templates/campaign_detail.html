@@ -2,9 +2,15 @@
 
 {% block title %}{{ campaign.title }} · Ponto de Apoio{% endblock %}
 
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='campaign-detail.css') }}">{% endblock %}
+
 {% block content %}
   <div class="page-heading">
-    <div><p class="eyebrow">Outreach · {{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</p><h1>{{ campaign.title }}</h1><p>Abra o WhatsApp, envie após revisar e então confirme no sistema.</p></div>
+    <div>
+      <a class="campaign-back" href="{{ url_for('campaigns') }}">‹ Outreaches</a>
+      <h1>{{ campaign.title }}</h1>
+      <span class="badge {{ campaign.status }}">{{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</span>
+    </div>
     <div class="campaign-actions">
       {% if campaign.status == 'open' %}
         <form class="inline" method="post" action="{{ url_for('sync_campaign', campaign_id=campaign.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button">Adicionar alunos novos</button></form>
@@ -16,66 +22,32 @@
     </div>
   </div>
 
-  <section class="panel message" aria-labelledby="message-title"><h2 id="message-title">Mensagem-base</h2><pre>{{ campaign.message_template }}</pre></section>
-  <section class="panel" aria-label="Destinatários do outreach">
-    <h2>Destinatários</h2>
-    <p>{{ sent_total }} de {{ total }} enviados · {{ filtered_total }} resultado(s)</p>
-    <form method="get" action="{{ url_for('campaign_detail', campaign_id=campaign.id) }}">
+  <section class="panel campaign-workspace" aria-labelledby="campaign-recipients">
+    <div class="campaign-overview">
+      <div>
+        <h2 id="campaign-recipients">Destinatários</h2>
+        <p>Revise a mensagem, envie pelo WhatsApp e confirme o envio aqui.</p>
+      </div>
+      <div class="campaign-progress">
+        <strong data-campaign-sent>{{ sent_total }} de {{ total }} enviados</strong>
+        <progress data-campaign-progress max="{{ total or 1 }}" value="{{ sent_total }}" aria-label="Progresso dos envios"></progress>
+      </div>
+    </div>
+    <details class="campaign-message">
+      <summary>Mensagem-base</summary>
+      <pre>{{ campaign.message_template }}</pre>
+    </details>
+    <form class="campaign-filter" method="get" action="{{ url_for('campaign_detail', campaign_id=campaign.id) }}">
       <label>Pesquisar aluno<input type="search" name="q" value="{{ search }}" placeholder="Nome do aluno"></label>
-      <label>Situação<select name="status">{% for value, label in [('all', 'Todas'), ('pending', 'Pendente'), ('opened', 'Aberto'), ('sent', 'Enviado'), ('skip', 'Não enviar')] %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-      <button class="button">Filtrar</button> <a class="button" href="{{ url_for('campaign_detail', campaign_id=campaign.id) }}">Limpar filtros</a>
+      <label>Situação<select name="status">{% for value, label in [('all', 'Todas')] + (statuses.items() | list) %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <button class="button small">Filtrar</button>
+      <a href="{{ url_for('campaign_detail', campaign_id=campaign.id) }}">Limpar filtros</a>
     </form>
-    {% if students %}
-    <table class="recipient-table" role="table">
-      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Aluno</th><th scope="col" role="columnheader">Prévia</th><th scope="col" role="columnheader">Situação</th><th scope="col" role="columnheader">Ações</th></tr></thead>
-      <tbody role="rowgroup">
-        {% for student in students %}
-          {% set text = campaign.message_template.replace('{nome}', student.first_name) %}
-          <tr role="row">
-            <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong>{% if not student.active %} <span class="badge">Aluno arquivado</span>{% endif %}<br><small>{{ student.phone or 'Telefone pendente' }}</small>{% if not student.active %}<br><a href="{{ url_for('student_history_page', student_id=student.id) }}">Consultar histórico</a> · <a href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}</td>
-            <td class="preview-text" role="cell"><span class="recipient-label" aria-hidden="true">Prévia</span><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
-            <td role="cell"><span class="recipient-label" aria-hidden="true">Situação</span><span class="badge {{ student.status }}">{{ {'pending':'Pendente','opened':'Aberto','sent':'Enviado','skip':'Não enviar'}[student.status] }}</span></td>
-            <td role="cell">
-              <span class="recipient-label" aria-hidden="true">Ações</span>
-              {% if student.active %}
-              {% if student.status != 'sent' %}
-              {% if student.phone %}<a class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Web</a>{% endif %}
-              <form class="inline" method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent">
-                <input type="hidden" name="week" value="{{ week.isoformat() }}">
-                <label>Tipo de outreach<select name="outreach_type" required>
-                  <option value="">Selecione</option>
-                  {% for value, label in outreach_types.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                </select></label>
-                <button class="button small">Marcar enviado</button></form>
-              {% endif %}
-              <details class="inline" data-recipient-actions>
-                <summary class="button small">Mais</summary>
-                <div class="status-form">
-                  {% if student.phone and student.status != 'sent' %}
-                    <a class="button small" href="whatsapp://send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Desktop</a>
-                  {% endif %}
-                  <form method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}">
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <button name="status" value="pending">Pendente</button>
-                    <button name="status" value="opened">Aberto</button>
-                    <button name="status" value="skip">Não enviar</button>
-                  </form>
-                </div>
-              </details>
-              {% else %}
-              <small>Somente histórico. Reative o aluno para habilitar ações.</small>
-              {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <nav aria-label="Páginas de destinatários">
-      {% if page > 1 %}<a class="button small" href="{{ url_for('campaign_detail', campaign_id=campaign.id, q=search, status=status, page=page-1) }}">Anterior</a>{% endif %}
-      <span>Página {{ page }} de {{ pages }}</span>
-      {% if page < pages %}<a class="button small" href="{{ url_for('campaign_detail', campaign_id=campaign.id, q=search, status=status, page=page+1) }}">Próxima</a>{% endif %}
-    </nav>
-    {% else %}<p>Nenhum destinatário encontrado para os filtros selecionados.</p>{% endif %}
+    <p class="campaign-results"><span data-campaign-results>{{ filtered_total }} resultado(s)</span><span class="sr-only" data-campaign-announcement role="status" aria-atomic="true"></span></p>
+    <div data-campaign-recipients>
+      {% include "campaign_recipients.html" %}
+    </div>
   </section>
   <script src="{{ url_for('static', filename='recipient-actions.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='campaign-send.js') }}" defer></script>
 {% endblock %}

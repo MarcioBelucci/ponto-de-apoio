@@ -65,7 +65,7 @@ def list_campaign_students(db, campaign_id):
         FROM sends se
         JOIN students s ON s.id = se.student_id
         WHERE se.campaign_id = ?
-        ORDER BY s.full_name COLLATE NOCASE
+        ORDER BY s.full_name COLLATE NOCASE, s.id
         """,
         (campaign_id,),
     ).fetchall()

@@ -1,0 +1,52 @@
+<table class="recipient-table campaign-recipient-table" role="table"{% if not students %} hidden{% endif %}>
+  <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Aluno</th><th scope="col" role="columnheader">Prévia</th><th scope="col" role="columnheader">Situação</th><th scope="col" role="columnheader">Ações</th></tr></thead>
+  <tbody role="rowgroup" data-campaign-rows>
+    {% for student in students %}
+      {% set text = campaign.message_template.replace('{nome}', student.first_name) %}
+      <tr role="row" data-recipient-id="{{ student.id }}" data-recipient-status="{{ student.status }}" data-recipient-active="{{ student.active }}">
+        <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong>{% if not student.active %} <span class="badge">Aluno arquivado</span>{% endif %}<br><small>{{ student.phone or 'Telefone pendente' }}</small>{% if not student.active %}<br><a href="{{ url_for('student_history_page', student_id=student.id) }}">Consultar histórico</a> · <a href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}</td>
+        <td class="preview-text" role="cell"><span class="recipient-label" aria-hidden="true">Prévia</span><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
+        <td role="cell"><span class="recipient-label" aria-hidden="true">Situação</span><span class="badge {{ student.status }}">{{ statuses[student.status] }}</span></td>
+        <td role="cell">
+          <span class="recipient-label" aria-hidden="true">Ações</span>
+          {% if student.active %}
+          {% if student.status != 'sent' %}
+          {% if student.phone %}<a class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Web</a>{% endif %}
+          <form class="campaign-mark-sent" data-campaign-mark-sent method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent">
+            <input type="hidden" name="week" value="{{ week.isoformat() }}">
+            <label>Tipo de outreach<select name="outreach_type" required>
+              <option value="">Selecione</option>
+              {% for value, label in outreach_types.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select></label>
+            <button class="button small">Marcar enviado</button>
+            <small class="campaign-send-feedback" role="status" aria-atomic="true"></small>
+          </form>
+          {% endif %}
+          <details class="inline" data-recipient-actions>
+            <summary class="button small">Mais</summary>
+            <div class="status-form">
+              {% if student.phone and student.status != 'sent' %}
+                <a class="button small" href="whatsapp://send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Desktop</a>
+              {% endif %}
+              <form method="post" action="{{ url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button name="status" value="pending">Pendente</button>
+                <button name="status" value="opened">Aberto</button>
+                <button name="status" value="skip">Não enviar</button>
+              </form>
+            </div>
+          </details>
+          {% else %}
+          <small>Somente histórico. Reative o aluno para habilitar ações.</small>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<nav class="campaign-recipient-pages" aria-label="Páginas de destinatários"{% if not students %} hidden{% endif %}>
+  {% if page > 1 %}<a class="button small" href="{{ url_for('campaign_detail', campaign_id=campaign.id, q=search, status=status, page=page-1) }}">Anterior</a>{% endif %}
+  <span>Página {{ page }} de {{ pages }}</span>
+  {% if page < pages %}<a class="button small" href="{{ url_for('campaign_detail', campaign_id=campaign.id, q=search, status=status, page=page+1) }}">Próxima</a>{% endif %}
+</nav>
+<p class="campaign-recipients-empty" tabindex="-1"{% if students %} hidden{% endif %}>Nenhum destinatário encontrado para os filtros selecionados.</p>

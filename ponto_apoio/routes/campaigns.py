@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from urllib.parse import quote
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
@@ -20,8 +20,31 @@ from ponto_apoio.services.campaigns import (
 )
 
 
+from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_goals import monday
 from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES, set_outreach_type
+
+
+SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
+
+
+def recipient_page(db, campaign_id, search, status, page):
+    all_students = list_campaign_students(db, campaign_id)
+    terms = normalize_search(search).split()
+    if status not in SEND_STATUSES:
+        status = "all"
+    filtered = [
+        student for student in all_students
+        if (status == "all" or student["status"] == status)
+        and all(term in normalize_search(student["full_name"]) for term in terms)
+    ]
+    students, filtered_total, page, pages = paginate(filtered, page)
+    return dict(
+        students=students, search=search, status=status, page=page, pages=pages,
+        total=len(all_students), filtered_total=filtered_total,
+        sent_total=sum(student["status"] == "sent" for student in all_students),
+        statuses=SEND_STATUSES, quote=quote, outreach_types=OUTREACH_TYPES,
+    )
 
 
 def register_campaign_routes(app):
@@ -82,58 +105,54 @@ def register_campaign_routes(app):
         if not campaign:
             flash("Outreach não encontrado.", "error")
             return redirect(url_for("campaigns"))
-        from ponto_apoio.services.students import normalize_search
-        search = request.args.get("q", "").strip()
-        status = request.args.get("status", "all")
-        if status not in {"all", "pending", "opened", "sent", "skip"}:
-            status = "all"
-        all_students = list_campaign_students(db, campaign_id)
-        terms = normalize_search(search).split()
-        filtered = [s for s in all_students if (status == "all" or s["status"] == status)
-                    and all(term in normalize_search(s["full_name"]) for term in terms)]
-        pages = max(1, (len(filtered) + 19) // 20)
-        page = max(1, min(request.args.get("page", 1, type=int) or 1, pages))
-        return render_template(
-            "campaign_detail.html",
-            campaign=campaign,
-            students=filtered[(page - 1) * 20:page * 20],
-            search=search, status=status, page=page, pages=pages,
-            total=len(all_students), filtered_total=len(filtered),
-            sent_total=sum(s["status"] == "sent" for s in all_students),
-            quote=quote, outreach_types=OUTREACH_TYPES, week=monday(date.today()),
-        )
+        recipients = recipient_page(db, campaign_id, request.args.get("q", "").strip(),
+                                    request.args.get("status", "all"), request.args.get("page", type=int))
+        return render_template("campaign_detail.html", campaign=campaign, week=monday(date.today()), **recipients)
 
     @app.post("/campaigns/<int:campaign_id>/students/<int:student_id>/status")
     def set_send_status(campaign_id, student_id):
-        search = request.args.get("q", "")
+        search = request.args.get("q", "").strip()
         selected_status = request.args.get("filter_status", "all")
         page = request.args.get("page", 1, type=int) or 1
         destination = url_for("campaign_detail", campaign_id=campaign_id, q=search,
                               status=selected_status, page=page)
+        wants_json = request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json"
+
+        def failure(message, code=400, target=destination):
+            if wants_json:
+                return jsonify(message=message), code
+            flash(message, "error")
+            return redirect(target)
+
         status = request.form.get("status")
-        if status not in {"pending", "opened", "sent", "skip"}:
-            flash("Situação inválida.", "error")
-            return redirect(destination)
+        if status not in SEND_STATUSES:
+            return failure("Situação inválida.")
         timestamp = datetime.now()
         week = monday(timestamp.date())
         outreach_type = request.form.get("outreach_type")
         if outreach_type is not None and (status != "sent" or outreach_type not in OUTREACH_TYPES):
-            flash("Escolha um tipo de outreach válido antes de marcar o envio.", "error")
-            return redirect(destination)
+            return failure("Escolha um tipo de outreach válido antes de marcar o envio.")
         submitted_week = request.form.get("week")
         if submitted_week is not None and submitted_week != week.isoformat():
-            flash("A semana mudou. Confira o outreach antes de confirmar o envio.", "error")
-            return redirect(destination)
+            return failure("A semana mudou. Confira o outreach antes de confirmar o envio.", 409)
         db = get_db()
         changed = update_send_status(db, campaign_id, student_id, status, timestamp.isoformat(timespec="seconds"))
         if changed and outreach_type is not None:
             set_outreach_type(db, week, student_id, outreach_type)
-        db.commit()
         if not changed:
-            flash("Não foi possível alterar a situação: destinatário ou outreach não encontrado, ou aluno ou outreach arquivado.", "error")
-            if not campaign_by_id(db, campaign_id):
-                return redirect(url_for("campaigns"))
-            return redirect(destination)
+            db.rollback()
+            target = destination if campaign_by_id(db, campaign_id) else url_for("campaigns")
+            return failure("Destinatário indisponível. Confira se o aluno e o outreach continuam ativos.", 404, target)
+        if wants_json:
+            campaign = campaign_by_id(db, campaign_id)
+            recipients = recipient_page(db, campaign_id, search, selected_status, page)
+        db.commit()
+        if wants_json:
+            return jsonify(
+                sent_total=recipients["sent_total"], total=recipients["total"],
+                filtered_total=recipients["filtered_total"], page=recipients["page"],
+                recipient_html=render_template("campaign_recipients.html", campaign=campaign, week=week, **recipients),
+            )
         flash("Situação atualizada.", "success")
         return redirect(destination)
 
