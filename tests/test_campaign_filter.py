@@ -118,6 +118,30 @@ class CampaignFilterTests(unittest.TestCase):
         new_send = self.db.execute("SELECT * FROM sends WHERE student_id=22").fetchone()
         self.assertEqual(new_send["message_preview_at_send"], "Bem-vindo, Aluno!")
 
+    def test_reopen_includes_missing_active_students_and_preserves_history(self):
+        url = f"/campaigns/{self.campaign}"
+        self.assertNotIn(b"Adicionar alunos novos", self.client.get(url).data)
+        self.client.post(url + "/students/1/status", data={"_csrf_token": "token", "status": "sent"})
+        saved_send = dict(self.db.execute("SELECT * FROM sends WHERE student_id=1").fetchone())
+        self.client.post(url + "/status", data={"_csrf_token": "token", "status": "closed"})
+        add_student(self.db, "Novo ativo")
+        add_student(self.db, "Novo arquivado")
+        self.db.execute("UPDATE students SET active=0 WHERE full_name='Novo arquivado'")
+        self.db.commit()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0], 26)
+
+        for _ in range(2):
+            response = self.client.post(
+                url + "/status", data={"_csrf_token": "token", "status": "open"}, follow_redirects=True,
+            )
+            self.assertIn(b"1 de 27 enviados", response.data)
+
+        names = self.db.execute(
+            "SELECT s.full_name FROM sends se JOIN students s ON s.id=se.student_id WHERE s.full_name LIKE 'Novo %'"
+        ).fetchall()
+        self.assertEqual([name[0] for name in names], ["Novo ativo"])
+        self.assertEqual(dict(self.db.execute("SELECT * FROM sends WHERE student_id=1").fetchone()), saved_send)
+
     def test_archived_campaign_cannot_be_edited(self):
         url = f"/campaigns/{self.campaign}"
         self.client.post(url + "/archive", data={"_csrf_token": "token"})

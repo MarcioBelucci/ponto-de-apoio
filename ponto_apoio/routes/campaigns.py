@@ -17,7 +17,6 @@ from ponto_apoio.services.campaigns import (
     restore_campaign,
     set_campaign_status as update_campaign_status,
     set_send_status as update_send_status,
-    sync_campaign,
     weekly_campaign_sends,
 )
 
@@ -197,21 +196,6 @@ def register_campaign_routes(app):
         flash("Situação atualizada.", "success")
         return redirect(destination)
 
-    @app.post("/campaigns/<int:campaign_id>/sync", endpoint="sync_campaign")
-    def sync_campaign_route(campaign_id):
-        db = get_db()
-        campaign = campaign_by_id(db, campaign_id)
-        if not campaign:
-            flash("Outreach não encontrado.", "error")
-            return redirect(url_for("campaigns"))
-        if campaign["status"] != "open":
-            flash("Apenas outreaches em andamento podem receber alunos novos.", "error")
-            return redirect(url_for("campaign_detail", campaign_id=campaign_id))
-        added = sync_campaign(db, campaign_id)
-        db.commit()
-        flash(f"Sincronização concluída: {added} aluno(s) novo(s) incluído(s).", "success")
-        return redirect(url_for("campaign_detail", campaign_id=campaign_id))
-
     @app.post("/campaigns/<int:campaign_id>/status")
     def set_campaign_status(campaign_id):
         status = request.form.get("status")
@@ -224,7 +208,7 @@ def register_campaign_routes(app):
         if not changed:
             flash("Outreach não encontrado ou arquivado.", "error")
             return redirect(url_for("campaigns"))
-        message = "Outreach reaberto. Alunos novos voltarão a ser incluídos automaticamente." if status == "open" else "Outreach encerrado. O histórico foi preservado e novos alunos não serão incluídos."
+        message = "Outreach reaberto. Os alunos ativos que faltavam foram incluídos." if status == "open" else "Outreach encerrado. O histórico foi preservado e novos alunos não serão incluídos."
         flash(message, "success")
         return redirect(url_for("campaign_detail", campaign_id=campaign_id))
 

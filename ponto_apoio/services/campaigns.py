@@ -121,23 +121,20 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
     return cursor.rowcount > 0
 
 
-def sync_campaign(db, campaign_id):
-    """Inclui todos os alunos ativos que ainda não estão no outreach."""
-    cursor = db.execute(
-        """
-        INSERT OR IGNORE INTO sends (campaign_id, student_id)
-        SELECT ?, id FROM students WHERE active = 1
-        """,
-        (campaign_id,),
-    )
-    return cursor.rowcount
-
-
 def set_campaign_status(db, campaign_id, status):
-    return db.execute(
+    changed = db.execute(
         "UPDATE campaigns SET status=? WHERE id=? AND archived_at IS NULL",
         (status, campaign_id),
     ).rowcount > 0
+    if changed and status == "open":
+        db.execute(
+            """
+            INSERT OR IGNORE INTO sends (campaign_id, student_id)
+            SELECT ?, id FROM students WHERE active = 1
+            """,
+            (campaign_id,),
+        )
+    return changed
 
 
 def archive_campaign(db, campaign_id, archived_at):
