@@ -18,6 +18,7 @@ from ponto_apoio.services.campaigns import (
     set_campaign_status as update_campaign_status,
     set_send_status as update_send_status,
     sync_campaign,
+    weekly_campaign_sends,
 )
 
 
@@ -29,7 +30,7 @@ from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES, set_outreach_ty
 SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
 
 
-def recipient_page(db, campaign_id, search, status, page):
+def recipient_page(db, campaign_id, search, status, page, week):
     all_students = list_campaign_students(db, campaign_id)
     terms = normalize_search(search).split()
     if status not in SEND_STATUSES:
@@ -40,8 +41,14 @@ def recipient_page(db, campaign_id, search, status, page):
         and all(term in normalize_search(student["full_name"]) for term in terms)
     ]
     students, filtered_total, page, pages = paginate(filtered, page)
+    visible_ids = {student["id"] for student in students}
+    other_outreaches = {}
+    for send in weekly_campaign_sends(db, week):
+        student_id = send["student_id"]
+        if student_id in visible_ids and send["campaign_id"] != campaign_id:
+            other_outreaches.setdefault(student_id, []).append(send["title"])
     return dict(
-        students=students, search=search, status=status, page=page, pages=pages,
+        students=students, other_outreaches=other_outreaches, search=search, status=status, page=page, pages=pages,
         total=len(all_students), filtered_total=filtered_total,
         sent_total=sum(student["status"] == "sent" for student in all_students),
         statuses=SEND_STATUSES, quote=quote, outreach_types=OUTREACH_TYPES,
@@ -138,9 +145,10 @@ def register_campaign_routes(app):
         if not campaign:
             flash("Outreach não encontrado.", "error")
             return redirect(url_for("campaigns"))
+        week = monday(date.today())
         recipients = recipient_page(db, campaign_id, request.args.get("q", "").strip(),
-                                    request.args.get("status", "all"), request.args.get("page", type=int))
-        return render_template("campaign_detail.html", campaign=campaign, week=monday(date.today()), **recipients)
+                                    request.args.get("status", "all"), request.args.get("page", type=int), week)
+        return render_template("campaign_detail.html", campaign=campaign, week=week, **recipients)
 
     @app.post("/campaigns/<int:campaign_id>/students/<int:student_id>/status")
     def set_send_status(campaign_id, student_id):
@@ -178,7 +186,7 @@ def register_campaign_routes(app):
             return failure("Destinatário indisponível. Confira se o aluno e o outreach continuam ativos.", 404, target)
         if wants_json:
             campaign = campaign_by_id(db, campaign_id)
-            recipients = recipient_page(db, campaign_id, search, selected_status, page)
+            recipients = recipient_page(db, campaign_id, search, selected_status, page, week)
         db.commit()
         if wants_json:
             return jsonify(

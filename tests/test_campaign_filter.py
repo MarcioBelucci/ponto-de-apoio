@@ -129,6 +129,46 @@ class CampaignFilterTests(unittest.TestCase):
         self.assertEqual(response.location, "/campaigns")
         self.assertEqual(self.db.execute("SELECT title FROM campaigns").fetchone()["title"], "Campanha")
 
+    def test_weekly_coverage_and_recipient_notice_use_confirmed_send_dates(self):
+        week = monday(date.today())
+        before_week = (week - timedelta(days=1)).isoformat()
+        next_week = (week + timedelta(days=7)).isoformat()
+        archived = create_campaign(self.db, "Outreach antigo", "Olá, {nome}!")
+        another = create_campaign(self.db, "Orientação", "Olá, {nome}!")
+        self.db.execute("UPDATE campaigns SET created_at=?, archived_at=? WHERE id=?", (before_week, week.isoformat(), archived))
+        self.db.execute("UPDATE students SET active=0 WHERE id=6")
+        self.db.executemany(
+            "UPDATE sends SET status=?, sent_at=? WHERE campaign_id=? AND student_id=?",
+            [
+                ("sent", week.isoformat() + "T00:00:00", archived, 1),
+                ("sent", week.isoformat() + "T10:00:00", another, 1),
+                ("sent", before_week + "T23:59:59", archived, 2),
+                ("sent", next_week + "T00:00:00", another, 3),
+                ("sent", week.isoformat() + "T12:00:00", self.campaign, 4),
+                ("pending", week.isoformat() + "T12:00:00", another, 5),
+                ("sent", week.isoformat() + "T12:00:00", archived, 6),
+            ],
+        )
+        self.db.commit()
+
+        url = f"/campaigns/{self.campaign}"
+        page = self.client.get(url + "?q=Aluno+00&status=pending").get_data(as_text=True)
+        self.assertIn("Já recebeu nesta semana: Orientação · Outreach antigo", page)
+        for name in ("01", "02", "03", "04", "05"):
+            page = self.client.get(url + f"?q=Aluno+{name}").get_data(as_text=True)
+            self.assertNotIn("Já recebeu nesta semana:", page)
+
+        response = self.client.post(
+            url + "/students/1/status", headers={"Accept": "application/json"},
+            data={"_csrf_token": "token", "status": "sent"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Já recebeu nesta semana: Orientação · Outreach antigo", response.json["recipient_html"])
+        with patch("ponto_apoio.routes.dashboard.get_db", return_value=self.db):
+            dashboard = self.client.get("/").get_data(as_text=True)
+        self.assertIn("2 de 25 alunos ativos", dashboard)
+        self.assertIn("23 sem envio registrado nesta semana.", dashboard)
+
     def test_page_is_clamped_and_status_filter_works(self):
         url = f'/campaigns/{self.campaign}'
         response = self.client.get(url + '?page=999')

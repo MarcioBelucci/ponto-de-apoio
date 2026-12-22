@@ -63,6 +63,10 @@ function updateRecipients(result, form) {
         existingRows.delete(fresh.dataset.recipientId);
         if (previous && previous.dataset.recipientStatus === fresh.dataset.recipientStatus
             && previous.dataset.recipientActive === fresh.dataset.recipientActive) {
+            const previousNotice = previous.querySelector('[data-other-outreaches]');
+            const freshNotice = fresh.querySelector('[data-other-outreaches]');
+            previousNotice.hidden = freshNotice.hidden;
+            previousNotice.textContent = freshNotice.textContent;
             return previous;
         }
         if (previous?.querySelector('.message-preview')?.open) {

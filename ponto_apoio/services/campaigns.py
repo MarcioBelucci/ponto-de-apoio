@@ -1,5 +1,7 @@
 """Regras de negócio para outreaches e envios."""
 
+from datetime import timedelta
+
 
 def campaign_by_id(db, campaign_id, include_archived=False):
     return db.execute(
@@ -76,6 +78,21 @@ def list_campaign_students(db, campaign_id):
         ORDER BY s.full_name COLLATE NOCASE, s.id
         """,
         (campaign_id,),
+    ).fetchall()
+
+
+def weekly_campaign_sends(db, week):
+    """Lista envios confirmados na semana para a carteira ativa."""
+    return db.execute(
+        """
+        SELECT se.student_id, se.campaign_id, c.title
+        FROM sends se
+        JOIN campaigns c ON c.id = se.campaign_id
+        JOIN students s ON s.id = se.student_id AND s.active = 1
+        WHERE se.status = 'sent' AND se.sent_at >= ? AND se.sent_at < ?
+        ORDER BY se.sent_at DESC, se.campaign_id DESC
+        """,
+        (week.isoformat(), (week + timedelta(days=7)).isoformat()),
     ).fetchall()
 
 

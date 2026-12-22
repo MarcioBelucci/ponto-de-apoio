@@ -98,6 +98,15 @@
   padding: 0.65rem 0.55rem;
 }
 
+.campaign-other-outreaches {
+  display: block;
+  margin-top: 0.35rem;
+  padding-left: 0.45rem;
+  border-left: 2px solid #b98229;
+  color: #634a24;
+  overflow-wrap: anywhere;
+}
+
 .campaign-mark-sent {
   margin-top: 0.5rem;
 }
