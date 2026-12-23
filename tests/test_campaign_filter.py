@@ -178,6 +178,60 @@ class CampaignFilterTests(unittest.TestCase):
         self.assertEqual(response.location, "/campaigns")
         self.assertEqual(self.db.execute("SELECT title FROM campaigns").fetchone()["title"], "Campanha")
 
+    def test_optional_campaign_audience_tracks_classification_and_preserves_history(self):
+        csrf = {"_csrf_token": "token"}
+        form = self.client.get("/campaigns/new").get_data(as_text=True)
+        self.assertIn('<option value="all" selected>Todos · 26 alunos</option>', form)
+        self.assertIn('<option value="pc">PC · 0 alunos</option>', form)
+        pc = self.client.post("/campaigns/new", data={
+            **csrf, "title": "Campanha PC", "message_template": "Olá, {nome}!", "audience": "pc",
+        }).location
+        cd = self.client.post("/campaigns/new", data={
+            **csrf, "title": "Campanha C&D", "message_template": "Olá, {nome}!", "audience": "cd",
+        }).location
+        pc_id, cd_id = int(pc.rsplit("/", 1)[1]), int(cd.rsplit("/", 1)[1])
+
+        def records(campaign_id):
+            return [tuple(row) for row in self.db.execute(
+                "SELECT student_id, status FROM sends WHERE campaign_id=? ORDER BY student_id", (campaign_id,)
+            )]
+
+        def classify(student_id, group):
+            with patch("ponto_apoio.routes.students.get_db", return_value=self.db):
+                result = self.client.post(f"/students/{student_id}/edit", data={
+                    **csrf, "full_name": f"Aluno {student_id - 1:02}", "student_group": group,
+                }, follow_redirects=True)
+            self.assertIn("Dados do aluno atualizados.", result.get_data(as_text=True))
+
+        self.assertEqual(records(pc_id), [])
+        self.assertEqual(records(cd_id), [])
+        classify(1, "pc")
+        classify(2, "pc")
+        self.assertEqual(records(pc_id), [(1, "pending"), (2, "pending")])
+        self.client.post(pc + "/students/1/status", data={**csrf, "status": "sent"})
+        sent_at = self.db.execute(
+            "SELECT sent_at FROM sends WHERE campaign_id=? AND student_id=1", (pc_id,)
+        ).fetchone()[0]
+        classify(1, "cd")
+        classify(2, "cd")
+        self.assertEqual(records(pc_id), [(1, "sent")])
+        self.assertEqual(records(cd_id), [(1, "pending"), (2, "pending")])
+        self.assertEqual(len(records(self.campaign)), 26)
+        self.assertEqual(self.db.execute(
+            "SELECT sent_at FROM sends WHERE campaign_id=? AND student_id=1", (pc_id,)
+        ).fetchone()[0], sent_at)
+        self.assertIn("Aluno fora do público atual.", self.client.get(pc).get_data(as_text=True))
+        rejected = self.client.post(pc + "/students/1/status", data={**csrf, "status": "pending"},
+                                    headers={"Accept": "application/json"})
+        self.assertEqual(rejected.status_code, 404)
+
+        self.client.post(cd + "/status", data={**csrf, "status": "closed"})
+        classify(2, "")
+        classify(3, "cd")
+        self.assertEqual(records(cd_id), [(1, "pending"), (2, "pending")])
+        self.client.post(cd + "/status", data={**csrf, "status": "open"})
+        self.assertEqual(records(cd_id), [(1, "pending"), (3, "pending")])
+
     def test_weekly_coverage_and_recipient_notice_use_confirmed_send_dates(self):
         week = monday(date.today())
         before_week = (week - timedelta(days=1)).isoformat()
@@ -186,6 +240,8 @@ class CampaignFilterTests(unittest.TestCase):
         another = create_campaign(self.db, "Orientação", "Olá, {nome}!")
         self.db.execute("UPDATE campaigns SET created_at=?, archived_at=? WHERE id=?", (before_week, week.isoformat(), archived))
         self.db.execute("UPDATE students SET active=0 WHERE id=6")
+        self.db.execute("UPDATE students SET student_group='pc' WHERE id IN (1, 2, 6)")
+        self.db.execute("UPDATE students SET student_group='cd' WHERE id IN (3, 4)")
         self.db.executemany(
             "UPDATE sends SET status=?, sent_at=? WHERE campaign_id=? AND student_id=?",
             [
@@ -217,6 +273,9 @@ class CampaignFilterTests(unittest.TestCase):
             dashboard = self.client.get("/").get_data(as_text=True)
         self.assertIn("2 de 25 alunos ativos", dashboard)
         self.assertIn("23 sem envio registrado nesta semana.", dashboard)
+        self.assertIn('<th scope="row">PC</th><td>1 de 2</td>', dashboard)
+        self.assertIn('<th scope="row">C&amp;D</th><td>1 de 2</td>', dashboard)
+        self.assertIn('<th scope="row">Sem grupo</th><td>0 de 21</td>', dashboard)
         coverage_start = '<section class="panel weekly-coverage"'
         panel = dashboard.split(coverage_start, 1)[1].split("</section>", 1)[0]
         for query in ("", "?q=sem-correspondencia&status=closed", "?view=archived"):

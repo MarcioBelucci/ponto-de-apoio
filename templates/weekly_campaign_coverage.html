@@ -8,4 +8,14 @@
   <p><strong>{{ weekly_coverage.reached }} de {{ weekly_coverage.total }} alunos ativos</strong> receberam pelo menos um outreach.</p>
   <progress max="{{ weekly_coverage.total or 1 }}" value="{{ weekly_coverage.reached }}" aria-label="Cobertura da carteira ativa nesta semana"></progress>
   <p class="hint">{{ weekly_coverage.total - weekly_coverage.reached }} sem envio registrado nesta semana.</p>
+  <table aria-label="Cobertura por grupo">
+    <thead>
+      <tr><th scope="col">Grupo</th><th scope="col">Receberam</th><th scope="col">Sem envio</th></tr>
+    </thead>
+    <tbody>
+      {% for group in weekly_coverage.groups %}
+        <tr><th scope="row">{{ group.label }}</th><td>{{ group.reached }} de {{ group.total }}</td><td>{{ group.total - group.reached }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </section>

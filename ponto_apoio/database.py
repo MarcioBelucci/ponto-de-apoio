@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS students (
     email TEXT,
     program TEXT NOT NULL DEFAULT 'BYU MLP',
     notes TEXT,
+    student_group TEXT NOT NULL DEFAULT '' CHECK(student_group IN ('', 'pc', 'cd')),
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at TEXT,
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
     message_template TEXT NOT NULL,
+    audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all', 'pc', 'cd')),
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at TEXT
@@ -125,11 +127,15 @@ def init_db():
     student_columns = {row[1] for row in db.execute("PRAGMA table_info(students)")}
     if "merged_into" not in student_columns:
         db.execute("ALTER TABLE students ADD COLUMN merged_into INTEGER REFERENCES students(id)")
+    if "student_group" not in student_columns:
+        db.execute("ALTER TABLE students ADD COLUMN student_group TEXT NOT NULL DEFAULT '' CHECK(student_group IN ('', 'pc', 'cd'))")
     if "program" in student_columns:
         db.execute("UPDATE students SET program='BYU MLP' WHERE program='BIU MLP'")
     columns = {row[1] for row in db.execute("PRAGMA table_info(campaigns)")}
     if "status" not in columns:
         db.execute("ALTER TABLE campaigns ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
+    if "audience" not in columns:
+        db.execute("ALTER TABLE campaigns ADD COLUMN audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all', 'pc', 'cd'))")
     send_columns = {row[1] for row in db.execute("PRAGMA table_info(sends)")}
     if "message_preview_at_send" not in send_columns:
         db.execute("ALTER TABLE sends ADD COLUMN message_preview_at_send TEXT")

@@ -3,7 +3,7 @@
 {% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='campaign-detail.css') }}">{% endblock %}
 {% block content %}
   <div class="page-heading">
-    <div><p class="eyebrow">Histórico do aluno{% if not student.active %} · Arquivado{% endif %}</p><h1>{{ student.full_name }}</h1><p>Consulte os contatos registrados nas metas e a participação em outreaches.</p></div>
+    <div><p class="eyebrow">Histórico do aluno{% if not student.active %} · Arquivado{% endif %}</p><h1>{{ student.full_name }}</h1>{% if student.student_group %}<span class="badge">{{ student_groups[student.student_group] }}</span>{% endif %}<p>Consulte os contatos registrados nas metas e a participação em outreaches.</p></div>
     <a class="button" href="{{ url_for('students', view='archived' if not student.active else None) }}">Voltar aos alunos</a>
   </div>
   {% if student.active %}{% include 'student_outreaches.html' %}{% endif %}

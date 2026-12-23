@@ -8,7 +8,7 @@ import unicodedata
 
 from openpyxl import load_workbook
 
-from ponto_apoio.services.campaigns import add_student_to_open_campaigns
+from ponto_apoio.services.campaigns import add_student_to_open_campaigns, remove_pending_outside_audience
 
 
 def first_name(name):
@@ -58,7 +58,7 @@ def list_active_students(db, search=""):
 def student_history(db, student_id):
     """Retorna a participação em outreaches e os contatos de metas do aluno."""
     campaigns = db.execute("""
-        SELECT c.id, c.title, c.created_at, c.archived_at, c.status AS campaign_status,
+        SELECT c.id, c.title, c.created_at, c.archived_at, c.status AS campaign_status, c.audience,
                c.message_template, se.status, se.sent_at, se.message_preview_at_send
         FROM sends se JOIN campaigns c ON c.id=se.campaign_id
         WHERE se.student_id=?
@@ -72,13 +72,13 @@ def student_history(db, student_id):
     return campaigns, contacts
 
 
-def add_student(db, full_name, phone="", email="", program="BYU MLP", notes=""):
+def add_student(db, full_name, phone="", email="", program="BYU MLP", notes="", *, student_group=""):
     """Cria um aluno e o inclui nos outreaches em andamento."""
     normalized_name = " ".join(full_name.strip().split())
     cursor = db.execute(
         """
-        INSERT INTO students (full_name, first_name, phone, email, program, notes)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO students (full_name, first_name, phone, email, program, notes, student_group)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (
             normalized_name,
@@ -87,19 +87,20 @@ def add_student(db, full_name, phone="", email="", program="BYU MLP", notes=""):
             email.strip(),
             program.strip() or "BYU MLP",
             notes.strip(),
+            student_group,
         ),
     )
     linked_campaigns = add_student_to_open_campaigns(db, cursor.lastrowid)
     return linked_campaigns
 
 
-def update_student(db, student_id, full_name, phone, email, program, notes):
+def update_student(db, student_id, full_name, phone, email, program, notes, *, student_group=None):
     """Atualiza as informações editáveis de um aluno ativo."""
     normalized_name = " ".join(full_name.strip().split())
     cursor = db.execute(
         """
         UPDATE students
-        SET full_name=?, first_name=?, phone=?, email=?, program=?, notes=?
+        SET full_name=?, first_name=?, phone=?, email=?, program=?, notes=?, student_group=COALESCE(?, student_group)
         WHERE id=? AND active=1
         """,
         (
@@ -109,10 +110,15 @@ def update_student(db, student_id, full_name, phone, email, program, notes):
             email.strip(),
             program.strip() or "BYU MLP",
             notes.strip(),
+            student_group,
             student_id,
         ),
     )
-    return cursor.rowcount > 0
+    changed = cursor.rowcount > 0
+    if changed and student_group is not None:
+        remove_pending_outside_audience(db, student_id=student_id)
+        add_student_to_open_campaigns(db, student_id)
+    return changed
 
 
 def archive_student(db, student_id, archived_at):
@@ -212,6 +218,8 @@ def merge_students(db, source_id, target_id):
     )
     db.execute("DELETE FROM weekly_outreach WHERE student_id=?", (source_id,))
     db.execute("UPDATE students SET merged_into=? WHERE id=?", (target_id, source_id))
+    remove_pending_outside_audience(db, student_id=target_id)
+    add_student_to_open_campaigns(db, target_id)
     return True
 
 

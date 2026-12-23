@@ -10,13 +10,14 @@
       <a class="campaign-back" href="{{ url_for('campaigns') }}">‹ Outreaches</a>
       <h1>{{ campaign.title }}</h1>
       <span class="badge {{ campaign.status }}">{{ 'Em andamento' if campaign.status == 'open' else 'Encerrado' }}</span>
+      <span class="badge">Público · {{ audiences[campaign.audience] }}</span>
     </div>
     <div class="campaign-actions">
       <a class="button" href="{{ url_for('edit_campaign', campaign_id=campaign.id, q=search, status=status, page=page) }}">Editar outreach</a>
       {% if campaign.status == 'open' %}
         <form class="inline" method="post" action="{{ url_for('set_campaign_status', campaign_id=campaign.id) }}" onsubmit="return confirm('Encerrar este outreach? Novos alunos não serão adicionados automaticamente.');"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="closed"><button class="button">Encerrar outreach</button></form>
       {% else %}
-        <form class="inline" method="post" action="{{ url_for('set_campaign_status', campaign_id=campaign.id) }}" onsubmit="return confirm('Reabrir este outreach? Alunos ativos que ainda não estão na lista serão incluídos.');"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="open"><button class="button primary">Reabrir outreach</button></form>
+        <form class="inline" method="post" action="{{ url_for('set_campaign_status', campaign_id=campaign.id) }}" onsubmit="return confirm('Reabrir este outreach? Alunos ativos do público escolhido que faltam na lista serão incluídos.');"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="open"><button class="button primary">Reabrir outreach</button></form>
       {% endif %}
       <form class="inline" method="post" action="{{ url_for('archive_campaign', campaign_id=campaign.id) }}" onsubmit="return confirm('Arquivar este outreach? O histórico será preservado.');"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button danger">Arquivar outreach</button></form>
     </div>

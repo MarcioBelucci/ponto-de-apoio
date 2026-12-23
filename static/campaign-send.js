@@ -62,7 +62,8 @@ function updateRecipients(result, form) {
         const previous = existingRows.get(fresh.dataset.recipientId);
         existingRows.delete(fresh.dataset.recipientId);
         if (previous && previous.dataset.recipientStatus === fresh.dataset.recipientStatus
-            && previous.dataset.recipientActive === fresh.dataset.recipientActive) {
+            && previous.dataset.recipientActive === fresh.dataset.recipientActive
+            && previous.dataset.recipientEligible === fresh.dataset.recipientEligible) {
             const previousNotice = previous.querySelector('[data-other-outreaches]');
             const freshNotice = fresh.querySelector('[data-other-outreaches]');
             previousNotice.hidden = freshNotice.hidden;

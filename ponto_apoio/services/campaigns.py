@@ -3,6 +3,8 @@
 from datetime import timedelta
 
 
+STUDENT_GROUPS = {"pc": "PC", "cd": "C&D", "": "Sem grupo"}
+CAMPAIGN_AUDIENCES = {"all": "Todos", "pc": STUDENT_GROUPS["pc"], "cd": STUDENT_GROUPS["cd"]}
 SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
 
 
@@ -13,16 +15,43 @@ def campaign_by_id(db, campaign_id, include_archived=False):
 
 
 def add_student_to_open_campaigns(db, student_id):
-    """Inclui um aluno em todos os outreaches abertos, sem duplicar envios."""
+    """Inclui um aluno nos outreaches em andamento do seu público."""
     cursor = db.execute(
         """
         INSERT OR IGNORE INTO sends (campaign_id, student_id)
-        SELECT id, ? FROM campaigns
-        WHERE status = 'open' AND archived_at IS NULL
+        SELECT c.id, s.id
+        FROM campaigns c JOIN students s ON s.id = ?
+        WHERE c.status = 'open' AND c.archived_at IS NULL AND s.active = 1
+          AND (c.audience = 'all' OR c.audience = s.student_group)
         """,
         (student_id,),
     )
     return cursor.rowcount
+
+
+def remove_pending_outside_audience(db, *, student_id=None, campaign_id=None):
+    """Retira destinatários incompatíveis sem excluir histórico ou decisões anteriores."""
+    db.execute(
+        """
+        DELETE FROM sends
+        WHERE status = 'pending' AND sent_at IS NULL AND opened_at IS NULL
+          AND (:student_id IS NULL OR student_id = :student_id)
+          AND (:campaign_id IS NULL OR campaign_id = :campaign_id)
+          AND EXISTS (
+              SELECT 1 FROM campaigns c JOIN students s ON s.id = sends.student_id
+              WHERE c.id = sends.campaign_id AND c.status = 'open' AND c.archived_at IS NULL
+                AND c.audience <> 'all' AND c.audience <> s.student_group
+          )
+        """,
+        dict(student_id=student_id, campaign_id=campaign_id),
+    )
+
+
+def active_student_counts_by_group(db):
+    counts = {group: 0 for group in STUDENT_GROUPS}
+    for row in db.execute("SELECT student_group, COUNT(*) FROM students WHERE active = 1 GROUP BY student_group"):
+        counts[row[0]] = row[1]
+    return counts
 
 
 def list_campaigns(db, limit=None, status="all", archived=False, search=""):
@@ -46,20 +75,25 @@ def list_campaigns(db, limit=None, status="all", archived=False, search=""):
     return rows[:limit] if limit is not None else rows
 
 
-def create_campaign(db, title, message_template):
-    """Cria um outreach e atribui os alunos ativos existentes."""
-    cursor = db.execute(
-        "INSERT INTO campaigns (title, message_template) VALUES (?, ?)",
-        (title, message_template),
-    )
-    campaign_id = cursor.lastrowid
+def add_active_campaign_recipients(db, campaign_id):
     db.execute(
         """
-        INSERT INTO sends (campaign_id, student_id)
-        SELECT ?, id FROM students WHERE active = 1
+        INSERT OR IGNORE INTO sends (campaign_id, student_id)
+        SELECT c.id, s.id FROM campaigns c JOIN students s ON s.active = 1
+        WHERE c.id = ? AND (c.audience = 'all' OR c.audience = s.student_group)
         """,
         (campaign_id,),
     )
+
+
+def create_campaign(db, title, message_template, audience="all"):
+    """Cria um outreach e inclui os alunos ativos do público escolhido."""
+    cursor = db.execute(
+        "INSERT INTO campaigns (title, message_template, audience) VALUES (?, ?, ?)",
+        (title, message_template, audience),
+    )
+    campaign_id = cursor.lastrowid
+    add_active_campaign_recipients(db, campaign_id)
     return campaign_id
 
 
@@ -88,7 +122,7 @@ def weekly_campaign_sends(db, week):
     """Lista envios confirmados na semana para a carteira ativa."""
     return db.execute(
         """
-        SELECT se.student_id, se.campaign_id, c.title
+        SELECT se.student_id, se.campaign_id, c.title, s.student_group
         FROM sends se
         JOIN campaigns c ON c.id = se.campaign_id
         JOIN students s ON s.id = se.student_id AND s.active = 1
@@ -101,9 +135,17 @@ def weekly_campaign_sends(db, week):
 
 def weekly_campaign_coverage(db, week):
     """Conta os alunos ativos alcançados por pelo menos um outreach na semana."""
-    total = db.execute("SELECT COUNT(*) FROM students WHERE active = 1").fetchone()[0]
-    reached = {send["student_id"] for send in weekly_campaign_sends(db, week)}
-    return dict(week=week, total=total, reached=len(reached))
+    totals = active_student_counts_by_group(db)
+    reached = {group: set() for group in STUDENT_GROUPS}
+    for send in weekly_campaign_sends(db, week):
+        reached[send["student_group"]].add(send["student_id"])
+    groups = [
+        dict(label=label, total=totals[group], reached=len(reached[group]))
+        for group, label in STUDENT_GROUPS.items()
+        if group or totals[group]
+    ]
+    return dict(week=week, total=sum(totals.values()),
+                reached=sum(len(students) for students in reached.values()), groups=groups)
 
 
 def set_send_status(db, campaign_id, student_id, status, timestamp, *, from_student=False):
@@ -124,10 +166,11 @@ def set_send_status(db, campaign_id, student_id, status, timestamp, *, from_stud
         WHERE campaign_id=:campaign_id AND student_id=:student_id
           AND (:from_student = 0 OR sends.status IN ('pending', 'opened'))
           AND EXISTS (
-              SELECT 1 FROM campaigns
-              WHERE id=:campaign_id AND archived_at IS NULL AND (:from_student = 0 OR status='open')
+              SELECT 1 FROM campaigns c JOIN students s ON s.id = :student_id
+              WHERE c.id = :campaign_id AND c.archived_at IS NULL
+                AND (:from_student = 0 OR c.status = 'open') AND s.active = 1
+                AND (c.audience = 'all' OR c.audience = s.student_group)
           )
-          AND EXISTS (SELECT 1 FROM students WHERE id=:student_id AND active=1)
         """,
         dict(status=status, timestamp=timestamp, campaign_id=campaign_id, student_id=student_id,
              from_student=from_student),
@@ -141,13 +184,8 @@ def set_campaign_status(db, campaign_id, status):
         (status, campaign_id),
     ).rowcount > 0
     if changed and status == "open":
-        db.execute(
-            """
-            INSERT OR IGNORE INTO sends (campaign_id, student_id)
-            SELECT ?, id FROM students WHERE active = 1
-            """,
-            (campaign_id,),
-        )
+        remove_pending_outside_audience(db, campaign_id=campaign_id)
+        add_active_campaign_recipients(db, campaign_id)
     return changed
 
 

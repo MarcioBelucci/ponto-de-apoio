@@ -13,7 +13,7 @@ from zipfile import BadZipFile
 
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
-from ponto_apoio.services.campaigns import SEND_STATUSES
+from ponto_apoio.services.campaigns import SEND_STATUSES, STUDENT_GROUPS
 from ponto_apoio.services.students import (
     add_student,
     archive_student,
@@ -42,7 +42,7 @@ def register_student_routes(app):
         archived = request.args.get("view") == "archived"
         students, total, page, pages = paginate(list_students(get_db(), search, archived), request.args.get('page', 1, type=int))
         return render_template("students.html", students=students, search=search, archived=archived,
-                               total=total, page=page, pages=pages)
+                               total=total, page=page, pages=pages, student_groups=STUDENT_GROUPS)
 
     @app.get("/students/<int:student_id>/history")
     def student_history_page(student_id):
@@ -58,12 +58,13 @@ def register_student_routes(app):
         active_campaigns = [
             campaign for campaign in campaigns
             if campaign["campaign_status"] == "open" and not campaign["archived_at"]
+            and (campaign["audience"] == "all" or campaign["audience"] == student["student_group"])
         ] if student["active"] else []
         return render_template(
             "student_history.html", student=student, campaigns=campaigns, active_campaigns=active_campaigns,
             contacts=contacts, activities=ACTIVITIES, drops=drops, statuses=SEND_STATUSES,
             selected_campaign=request.args.get("outreach", type=int), week=monday(date.today()),
-            outreach_types=OUTREACH_TYPES, quote=quote,
+            outreach_types=OUTREACH_TYPES, quote=quote, student_groups=STUDENT_GROUPS,
         )
 
     @app.post("/students", endpoint="add_student")
@@ -79,6 +80,10 @@ def register_student_routes(app):
         except ValueError as error:
             flash(str(error), "error")
             return redirect(url_for("students"))
+        student_group = request.form.get("student_group", "")
+        if student_group not in STUDENT_GROUPS:
+            flash("Escolha um grupo de aluno válido.", "error")
+            return redirect(url_for("students"))
         duplicate = duplicate_student(db, full_name)
         linked = add_student(
             db,
@@ -87,6 +92,7 @@ def register_student_routes(app):
             request.form.get("email", ""),
             request.form.get("program", "BYU MLP"),
             request.form.get("notes", ""),
+            student_group=student_group,
         )
         db.commit()
         if duplicate:
@@ -108,11 +114,16 @@ def register_student_routes(app):
         except ValueError as error:
             flash(str(error), "error")
             return redirect(url_for("students"))
+        student_group = request.form.get("student_group")
+        if student_group is not None and student_group not in STUDENT_GROUPS:
+            flash("Escolha um grupo de aluno válido.", "error")
+            return redirect(url_for("students"))
         duplicate = duplicate_student(db, full_name, student_id)
         changed = update_student(
             db, student_id, full_name, request.form.get("phone", ""),
             request.form.get("email", ""), request.form.get("program", "BYU MLP"),
             request.form.get("notes", ""),
+            student_group=student_group,
         )
         db.commit()
         if not changed:

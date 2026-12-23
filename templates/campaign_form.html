@@ -8,6 +8,19 @@
   <section class="panel narrow">
     <form method="post"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
       <label>Título do outreach<input name="title" value="{{ title or '' }}" placeholder="Ex.: Semana 3 — matrícula" required></label>
+      {% if editing %}
+        <p><small>Público · {{ audiences[campaign.audience] }}</small></p>
+      {% else %}
+        <label>Público
+          <select name="audience" aria-describedby="campaign-audience-hint">
+            {% for value, label in audiences.items() %}
+              {% set count = audience_counts[value] %}
+              <option value="{{ value }}"{% if audience == value %} selected{% endif %}>{{ label }} · {{ count }} {{ 'aluno' if count == 1 else 'alunos' }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <p class="hint" id="campaign-audience-hint">Todos inclui alunos sem grupo. A campanha recebe novos alunos do público escolhido enquanto estiver em andamento.</p>
+      {% endif %}
       <label>Mensagem-base<textarea name="message_template" rows="10" required placeholder="Olá, {nome}!&#10;&#10;Esperamos que você esteja bem...">{{ message_template or '' }}</textarea></label>
       {% if editing %}
         <p class="hint">A nova mensagem-base será usada nos próximos envios. Os envios registrados continuam no histórico.</p>

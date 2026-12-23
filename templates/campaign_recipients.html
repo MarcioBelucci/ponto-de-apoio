@@ -5,7 +5,8 @@
       {% set saved_preview = student.message_preview_at_send if student.status == 'sent' else none %}
       {% set text = saved_preview if saved_preview is not none else campaign.message_template.replace('{nome}', student.first_name) %}
       {% set prior_outreaches = other_outreaches.get(student.id) %}
-      <tr role="row" data-recipient-id="{{ student.id }}" data-recipient-status="{{ student.status }}" data-recipient-active="{{ student.active }}">
+      {% set eligible = campaign.audience == 'all' or campaign.audience == student.student_group %}
+      <tr role="row" data-recipient-eligible="{{ eligible }}" data-recipient-id="{{ student.id }}" data-recipient-status="{{ student.status }}" data-recipient-active="{{ student.active }}">
         <td role="cell"><span class="recipient-label" aria-hidden="true">Aluno</span><strong>{{ student.full_name }}</strong>{% if not student.active %} <span class="badge">Aluno arquivado</span>{% endif %}<br><small>{{ student.phone or 'Telefone pendente' }}</small>{% if not student.active %}<br><a href="{{ url_for('student_history_page', student_id=student.id) }}">Consultar histórico</a> · <a href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}</td>
         <td class="preview-text" role="cell"><span class="recipient-label" aria-hidden="true">Prévia</span><details class="message-preview"><summary><span class="preview-snippet">{{ text }}</span><span class="preview-expand">Ver mensagem completa</span><span class="preview-collapse">Recolher mensagem</span></summary><div class="preview-full">{{ text }}</div></details></td>
         <td role="cell"><span class="recipient-label" aria-hidden="true">Situação</span><span class="badge {{ student.status }}">{{ statuses[student.status] }}</span>
@@ -13,7 +14,7 @@
         </td>
         <td role="cell">
           <span class="recipient-label" aria-hidden="true">Ações</span>
-          {% if student.active %}
+          {% if student.active and eligible %}
           {% if student.status in ('pending', 'opened') %}
           {% set send_url = url_for('set_send_status', campaign_id=campaign.id, student_id=student.id, q=search, filter_status=status, page=page) %}
           {% include 'campaign_send_controls.html' %}
@@ -31,8 +32,10 @@
               </form>
             </div>
           </details>
-          {% else %}
+          {% elif not student.active %}
           <small>Somente histórico. Reative o aluno para habilitar ações.</small>
+          {% else %}
+          <small>Somente histórico. Aluno fora do público atual.</small>
           {% endif %}
         </td>
       </tr>

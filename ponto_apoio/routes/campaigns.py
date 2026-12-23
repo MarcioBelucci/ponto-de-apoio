@@ -8,7 +8,9 @@ from flask import flash, jsonify, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
 from ponto_apoio.services.campaigns import (
+    CAMPAIGN_AUDIENCES,
     SEND_STATUSES,
+    active_student_counts_by_group,
     archive_campaign,
     campaign_by_id,
     create_campaign,
@@ -69,7 +71,8 @@ def register_campaign_routes(app):
             request.args.get('page', 1, type=int))
         return render_template("campaigns.html", campaigns=campaigns, search=search, status=status,
                                archived=archived, total=total, page=page, pages=pages,
-                               weekly_coverage=weekly_campaign_coverage(db, monday(date.today())))
+                               weekly_coverage=weekly_campaign_coverage(db, monday(date.today())),
+                               audiences=CAMPAIGN_AUDIENCES)
 
     @app.get('/campaigns/<int:campaign_id>/archive-view')
     def archived_campaign_detail(campaign_id):
@@ -78,7 +81,8 @@ def register_campaign_routes(app):
         if not campaign or not campaign['archived_at']:
             flash('Outreach arquivado não encontrado.', 'error')
             return redirect(url_for('campaigns', view='archived'))
-        return render_template('archived_campaign.html', campaign=campaign, students=list_campaign_students(db, campaign_id))
+        return render_template('archived_campaign.html', campaign=campaign, students=list_campaign_students(db, campaign_id),
+                               audiences=CAMPAIGN_AUDIENCES)
 
     @app.post('/campaigns/<int:campaign_id>/restore')
     def restore_campaign_route(campaign_id):
@@ -93,18 +97,25 @@ def register_campaign_routes(app):
 
     @app.route("/campaigns/new", methods=["GET", "POST"])
     def new_campaign():
-        if request.method == "GET":
-            return render_template("campaign_form.html")
+        db = get_db()
         title = request.form.get("title", "").strip()
         message_template = request.form.get("message_template", "").strip()
-        if not title or not message_template:
-            flash("Informe o título e a mensagem do outreach.", "error")
-            return render_template("campaign_form.html", title=title, message_template=message_template)
-        db = get_db()
-        campaign_id = create_campaign(db, title, message_template)
-        db.commit()
-        flash("Outreach criado.", "success")
-        return redirect(url_for("campaign_detail", campaign_id=campaign_id))
+        audience = request.form.get("audience", "all")
+        if request.method == "POST":
+            if audience not in CAMPAIGN_AUDIENCES:
+                flash("Escolha um público válido para o outreach.", "error")
+            elif not title or not message_template:
+                flash("Informe o título e a mensagem do outreach.", "error")
+            else:
+                campaign_id = create_campaign(db, title, message_template, audience)
+                db.commit()
+                flash("Outreach criado.", "success")
+                return redirect(url_for("campaign_detail", campaign_id=campaign_id))
+
+        counts = active_student_counts_by_group(db)
+        counts["all"] = sum(counts.values())
+        return render_template("campaign_form.html", title=title, message_template=message_template,
+                               audience=audience, audiences=CAMPAIGN_AUDIENCES, audience_counts=counts)
 
     @app.route("/campaigns/<int:campaign_id>/edit", methods=["GET", "POST"])
     def edit_campaign(campaign_id):
@@ -135,7 +146,7 @@ def register_campaign_routes(app):
 
         return render_template(
             "campaign_form.html", editing=True, cancel_url=detail_url,
-            title=title, message_template=message_template,
+            title=title, message_template=message_template, campaign=campaign, audiences=CAMPAIGN_AUDIENCES,
         )
 
     @app.route("/campaigns/<int:campaign_id>")
@@ -148,7 +159,8 @@ def register_campaign_routes(app):
         week = monday(date.today())
         recipients = recipient_page(db, campaign_id, request.args.get("q", "").strip(),
                                     request.args.get("status", "all"), request.args.get("page", type=int), week)
-        return render_template("campaign_detail.html", campaign=campaign, week=week, **recipients)
+        return render_template("campaign_detail.html", campaign=campaign, week=week,
+                               audiences=CAMPAIGN_AUDIENCES, **recipients)
 
     @app.post("/campaigns/<int:campaign_id>/students/<int:student_id>/status")
     def set_send_status(campaign_id, student_id):
@@ -216,7 +228,7 @@ def register_campaign_routes(app):
         if not changed:
             flash("Outreach não encontrado ou arquivado.", "error")
             return redirect(url_for("campaigns"))
-        message = "Outreach reaberto. Os alunos ativos que faltavam foram incluídos." if status == "open" else "Outreach encerrado. O histórico foi preservado e novos alunos não serão incluídos."
+        message = "Outreach reaberto. Os alunos ativos do público escolhido foram incluídos." if status == "open" else "Outreach encerrado. O histórico foi preservado e novos alunos não serão incluídos."
         flash(message, "success")
         return redirect(url_for("campaign_detail", campaign_id=campaign_id))
 
