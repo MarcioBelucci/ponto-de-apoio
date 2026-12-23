@@ -58,7 +58,8 @@ def list_active_students(db, search=""):
 def student_history(db, student_id):
     """Retorna a participação em outreaches e os contatos de metas do aluno."""
     campaigns = db.execute("""
-        SELECT c.id, c.title, c.created_at, c.archived_at, se.status, se.sent_at
+        SELECT c.id, c.title, c.created_at, c.archived_at, c.status AS campaign_status,
+               c.message_template, se.status, se.sent_at, se.message_preview_at_send
         FROM sends se JOIN campaigns c ON c.id=se.campaign_id
         WHERE se.student_id=?
         ORDER BY c.created_at DESC, c.id DESC

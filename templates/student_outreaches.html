@@ -1,0 +1,27 @@
+<details class="panel student-outreaches" id="enviar-outreach"{% if selected_campaign %} open{% endif %}>
+  <summary class="button primary">Enviar outreach</summary>
+  {% if active_campaigns %}
+    <p>Escolha uma campanha para revisar a mensagem de {{ student.first_name }}.</p>
+    {% set from_student = true %}
+    {% for campaign in active_campaigns %}
+      <details class="message student-outreach-item"{% if campaign.id == selected_campaign %} open{% endif %}>
+        <summary><strong>{{ campaign.title }}</strong> <span class="badge {{ campaign.status }}">{{ statuses[campaign.status] }}</span></summary>
+        {% set saved_preview = campaign.message_preview_at_send if campaign.status == 'sent' else none %}
+        {% set text = saved_preview if saved_preview is not none else campaign.message_template.replace('{nome}', student.first_name) %}
+        <pre>{{ text }}</pre>
+        {% if campaign.status == 'sent' and campaign.sent_at %}
+          <p class="hint">Envio registrado em {{ campaign.sent_at.replace('T', ' ') }}.</p>
+        {% elif campaign.status in ('pending', 'opened') %}
+          <div class="student-outreach-actions">
+            {% if not student.phone %}<p class="hint">Cadastre um telefone para abrir a conversa pelo WhatsApp.</p>{% endif %}
+            {% set send_url = url_for('set_send_status', campaign_id=campaign.id, student_id=student.id) %}
+            {% include 'campaign_send_controls.html' %}
+            {% if student.phone %}<a class="button small" href="whatsapp://send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Desktop</a>{% endif %}
+          </div>
+        {% endif %}
+      </details>
+    {% endfor %}
+  {% else %}
+    <p>Este aluno não participa de nenhuma campanha em andamento.</p>
+  {% endif %}
+</details>

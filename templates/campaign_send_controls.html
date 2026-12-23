@@ -1,0 +1,11 @@
+{% if student.phone %}<a class="button primary small" data-whatsapp-web target="_blank" rel="noopener" href="https://web.whatsapp.com/send?phone={{ student.phone }}&text={{ quote(text) }}">Abrir no WhatsApp Web</a>{% endif %}
+<form class="campaign-mark-sent" {% if not from_student %}data-campaign-mark-sent {% endif %}method="post" action="{{ send_url }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="sent">
+  {% if from_student %}<input type="hidden" name="return_to" value="student">{% endif %}
+  <input type="hidden" name="week" value="{{ week.isoformat() }}">
+  <label>Tipo de outreach<select name="outreach_type" required>
+    <option value="">Selecione</option>
+    {% for value, label in outreach_types.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+  </select></label>
+  <button class="button small">Marcar enviado</button>
+  {% if not from_student %}<small class="campaign-send-feedback" role="status" aria-atomic="true"></small>{% endif %}
+</form>

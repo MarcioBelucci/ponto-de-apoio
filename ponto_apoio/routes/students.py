@@ -4,7 +4,8 @@ import csv
 import io
 import json
 import secrets
-from datetime import datetime
+from datetime import date, datetime
+from urllib.parse import quote
 
 from flask import abort, flash, redirect, render_template, request, send_file, session, url_for
 from openpyxl.utils.exceptions import InvalidFileException
@@ -12,6 +13,7 @@ from zipfile import BadZipFile
 
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
+from ponto_apoio.services.campaigns import SEND_STATUSES
 from ponto_apoio.services.students import (
     add_student,
     archive_student,
@@ -27,7 +29,8 @@ from ponto_apoio.services.students import (
     student_history,
     update_student,
 )
-from ponto_apoio.services.weekly_goals import ACTIVITIES
+from ponto_apoio.services.weekly_goals import ACTIVITIES, monday
+from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES
 
 
 def register_student_routes(app):
@@ -52,8 +55,16 @@ def register_student_routes(app):
             "SELECT week_start, reason FROM student_drops WHERE student_id=? ORDER BY week_start DESC, id DESC",
             (student_id,),
         ).fetchall()
-        return render_template("student_history.html", student=student, campaigns=campaigns,
-                               contacts=contacts, activities=ACTIVITIES, drops=drops)
+        active_campaigns = [
+            campaign for campaign in campaigns
+            if campaign["campaign_status"] == "open" and not campaign["archived_at"]
+        ] if student["active"] else []
+        return render_template(
+            "student_history.html", student=student, campaigns=campaigns, active_campaigns=active_campaigns,
+            contacts=contacts, activities=ACTIVITIES, drops=drops, statuses=SEND_STATUSES,
+            selected_campaign=request.args.get("outreach", type=int), week=monday(date.today()),
+            outreach_types=OUTREACH_TYPES, quote=quote,
+        )
 
     @app.post("/students", endpoint="add_student")
     def add_student_route():

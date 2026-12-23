@@ -3,6 +3,9 @@
 from datetime import timedelta
 
 
+SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
+
+
 def campaign_by_id(db, campaign_id, include_archived=False):
     return db.execute(
         "SELECT * FROM campaigns WHERE id = ? AND (archived_at IS NULL OR ? = 1)", (campaign_id, include_archived)
@@ -96,7 +99,7 @@ def weekly_campaign_sends(db, week):
     ).fetchall()
 
 
-def set_send_status(db, campaign_id, student_id, status, timestamp):
+def set_send_status(db, campaign_id, student_id, status, timestamp, *, from_student=False):
     """Atualiza o status de um destinatário e registra os horários relevantes."""
     cursor = db.execute(
         """
@@ -112,10 +115,15 @@ def set_send_status(db, campaign_id, student_id, status, timestamp):
                 ELSE message_preview_at_send
             END
         WHERE campaign_id=:campaign_id AND student_id=:student_id
-          AND EXISTS (SELECT 1 FROM campaigns WHERE id=:campaign_id AND archived_at IS NULL)
+          AND (:from_student = 0 OR sends.status IN ('pending', 'opened'))
+          AND EXISTS (
+              SELECT 1 FROM campaigns
+              WHERE id=:campaign_id AND archived_at IS NULL AND (:from_student = 0 OR status='open')
+          )
           AND EXISTS (SELECT 1 FROM students WHERE id=:student_id AND active=1)
         """,
-        dict(status=status, timestamp=timestamp, campaign_id=campaign_id, student_id=student_id),
+        dict(status=status, timestamp=timestamp, campaign_id=campaign_id, student_id=student_id,
+             from_student=from_student),
     )
     return cursor.rowcount > 0
 

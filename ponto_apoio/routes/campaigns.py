@@ -8,6 +8,7 @@ from flask import flash, jsonify, redirect, render_template, request, url_for
 from ponto_apoio.database import get_db
 from ponto_apoio.pagination import paginate
 from ponto_apoio.services.campaigns import (
+    SEND_STATUSES,
     archive_campaign,
     campaign_by_id,
     create_campaign,
@@ -24,9 +25,6 @@ from ponto_apoio.services.campaigns import (
 from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_goals import monday
 from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES, set_outreach_type
-
-
-SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
 
 
 def recipient_page(db, campaign_id, search, status, page, week):
@@ -156,7 +154,12 @@ def register_campaign_routes(app):
         page = request.args.get("page", 1, type=int) or 1
         destination = url_for("campaign_detail", campaign_id=campaign_id, q=search,
                               status=selected_status, page=page)
-        wants_json = request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json"
+        from_student = request.form.get("return_to") == "student"
+        if from_student:
+            destination = url_for("student_history_page", student_id=student_id,
+                                  outreach=campaign_id, _anchor="enviar-outreach")
+        wants_json = (not from_student and
+                      request.accept_mimetypes.best_match(["text/html", "application/json"]) == "application/json")
 
         def failure(message, code=400, target=destination):
             if wants_json:
@@ -165,23 +168,25 @@ def register_campaign_routes(app):
             return redirect(target)
 
         status = request.form.get("status")
-        if status not in {"pending", "sent", "skip"}:
+        if status not in {"pending", "sent", "skip"} or (from_student and status != "sent"):
             return failure("Situação inválida.")
         timestamp = datetime.now()
         week = monday(timestamp.date())
         outreach_type = request.form.get("outreach_type")
-        if outreach_type is not None and (status != "sent" or outreach_type not in OUTREACH_TYPES):
+        if (from_student or outreach_type is not None) and (status != "sent" or outreach_type not in OUTREACH_TYPES):
             return failure("Escolha um tipo de outreach válido antes de marcar o envio.")
         submitted_week = request.form.get("week")
         if submitted_week is not None and submitted_week != week.isoformat():
             return failure("A semana mudou. Confira o outreach antes de confirmar o envio.", 409)
         db = get_db()
-        changed = update_send_status(db, campaign_id, student_id, status, timestamp.isoformat(timespec="seconds"))
+        changed = update_send_status(
+            db, campaign_id, student_id, status, timestamp.isoformat(timespec="seconds"), from_student=from_student,
+        )
         if changed and outreach_type is not None:
             set_outreach_type(db, week, student_id, outreach_type)
         if not changed:
             db.rollback()
-            target = destination if campaign_by_id(db, campaign_id) else url_for("campaigns")
+            target = destination if from_student or campaign_by_id(db, campaign_id) else url_for("campaigns")
             return failure("Destinatário indisponível. Confira se o aluno e o outreach continuam ativos.", 404, target)
         if wants_json:
             campaign = campaign_by_id(db, campaign_id)
@@ -193,7 +198,7 @@ def register_campaign_routes(app):
                 filtered_total=recipients["filtered_total"], page=recipients["page"],
                 recipient_html=render_template("campaign_recipients.html", campaign=campaign, week=week, **recipients),
             )
-        flash("Situação atualizada.", "success")
+        flash("Envio registrado." if from_student else "Situação atualizada.", "success")
         return redirect(destination)
 
     @app.post("/campaigns/<int:campaign_id>/status")

@@ -33,7 +33,7 @@
               <td role="cell"><span class="recipient-label" aria-hidden="true">Telefone</span>{{ student.phone or 'Pendente' }}</td>
               <td role="cell"><span class="recipient-label" aria-hidden="true">Programa</span>{{ student.program }}</td>
               <td role="cell">
-                <a class="button small" href="{{ url_for('student_history_page', student_id=student.id) }}">Histórico</a>
+                <a class="button small" href="{{ url_for('student_history_page', student_id=student.id) }}">Ficha do aluno</a>
                 {% if archived %}<small>Arquivado em {{ student.archived_at[:10] if student.archived_at else 'data não informada' }}</small>{% if student.notes %}<br><small>Observações: {{ student.notes }}</small>{% endif %}{% if student.merged_into %}<br><small>Conciliado com cadastro #{{ student.merged_into }}</small>{% else %}<form method="post" action="{{ url_for('restore_student_route', student_id=student.id) }}" onsubmit="return confirm('Reativar este aluno? Ele será incluído nos outreaches em andamento em que ainda não estiver.');"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="button small">Reativar aluno</button></form><a class="button small" href="{{ url_for('merge_student_route', student_id=student.id) }}">Ver possíveis duplicatas</a>{% endif %}{% else %}
                 <details class="inline"><summary class="button small">Editar</summary>
                   <form method="post" action="{{ url_for('edit_student', student_id=student.id) }}" class="edit-form"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
