@@ -74,17 +74,7 @@
     <article class="card"><strong>{{ total_students - phone_ready }}</strong><span>aguardando telefone</span></article>
   </section>
 
-  <section class="panel" aria-labelledby="weekly-coverage-title">
-    <div class="section-title">
-      <div>
-        <h2 id="weekly-coverage-title">Cobertura de outreaches na semana</h2>
-        <p>Semana de {{ current_week.strftime('%d/%m/%Y') }}</p>
-      </div>
-    </div>
-    <p><strong>{{ weekly_reached }} de {{ total_students }} alunos ativos</strong> receberam pelo menos um outreach.</p>
-    <progress max="{{ total_students or 1 }}" value="{{ weekly_reached }}" aria-label="Cobertura da carteira ativa nesta semana"></progress>
-    <p class="hint">{{ total_students - weekly_reached }} sem envio registrado nesta semana.</p>
-  </section>
+  {% include 'weekly_campaign_coverage.html' %}
 
   <section class="panel" aria-labelledby="recent-campaigns-title">
     <div class="section-title">

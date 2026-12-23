@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from flask import flash, redirect, render_template, request, url_for
 
 from ponto_apoio.database import get_db
-from ponto_apoio.services.campaigns import list_campaigns, weekly_campaign_sends
+from ponto_apoio.services.campaigns import list_campaigns, weekly_campaign_coverage
 from ponto_apoio.services.weekly_goals import (
     GOAL_DAYS, ensure_week, monday, remove_contact, set_targets, week_summary,
 )
@@ -30,20 +30,17 @@ def register_dashboard_routes(app):
         goals = week_summary(db, week)
         today_day = 0 if today.weekday() == 1 else today.weekday()
         today_goal = next((goal for goal in goals if goal["day"] == today_day), None)
-        total_students = db.execute(
-            "SELECT COUNT(*) FROM students WHERE active = 1"
-        ).fetchone()[0]
         phone_ready = db.execute(
             """
             SELECT COUNT(*) FROM students
             WHERE active = 1 AND phone IS NOT NULL AND phone != ''
             """
         ).fetchone()[0]
-        reached_students = {send["student_id"] for send in weekly_campaign_sends(db, current_week)}
+        coverage = weekly_campaign_coverage(db, current_week)
         return render_template(
             "dashboard.html",
-            weekly_reached=len(reached_students),
-            total_students=total_students,
+            weekly_coverage=coverage,
+            total_students=coverage["total"],
             phone_ready=phone_ready,
             campaigns=list_campaigns(db, limit=5),
             goals=goals,

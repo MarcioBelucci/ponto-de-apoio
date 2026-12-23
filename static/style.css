@@ -218,6 +218,10 @@ summary:focus-visible {
   color: var(--muted);
 }
 
+.weekly-coverage {
+  margin-bottom: 1rem;
+}
+
 .section-title {
   display: flex;
   align-items: flex-start;

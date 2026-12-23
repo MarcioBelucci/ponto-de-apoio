@@ -217,6 +217,11 @@ class CampaignFilterTests(unittest.TestCase):
             dashboard = self.client.get("/").get_data(as_text=True)
         self.assertIn("2 de 25 alunos ativos", dashboard)
         self.assertIn("23 sem envio registrado nesta semana.", dashboard)
+        coverage_start = '<section class="panel weekly-coverage"'
+        panel = dashboard.split(coverage_start, 1)[1].split("</section>", 1)[0]
+        for query in ("", "?q=sem-correspondencia&status=closed", "?view=archived"):
+            campaigns = self.client.get("/campaigns" + query).get_data(as_text=True)
+            self.assertIn(coverage_start + panel + "</section>", campaigns)
 
     def test_page_is_clamped_and_status_filter_works(self):
         url = f'/campaigns/{self.campaign}'

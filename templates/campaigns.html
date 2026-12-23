@@ -7,6 +7,8 @@
     <div><p class="eyebrow">Outreaches semanais</p><h1>Outreaches</h1><p>Crie uma mensagem aprovada e personalize-a para cada aluno.</p></div>
     <a class="button primary" href="{{ url_for('new_campaign') }}">Novo outreach</a>
   </div>
+  {% include 'weekly_campaign_coverage.html' %}
+
   <section class="panel">
     <p><a href="{{ url_for('campaigns') }}">Outreaches ativos</a> · <a href="{{ url_for('campaigns', view='archived') }}">Outreaches arquivados</a></p>
     <form method="get" action="{{ url_for('campaigns') }}">{% if archived %}<input type="hidden" name="view" value="archived">{% endif %}<label>Título<input type="search" name="q" value="{{ search }}" placeholder="Pesquisar título"></label><label>Situação<select name="status"><option value="all" {% if status == 'all' %}selected{% endif %}>Todas</option><option value="open" {% if status == 'open' %}selected{% endif %}>Em andamento</option><option value="closed" {% if status == 'closed' %}selected{% endif %}>Encerrado</option></select></label><button class="button">Filtrar</button> <a class="button" href="{{ url_for('campaigns', view='archived' if archived else None) }}">Limpar filtros</a></form>

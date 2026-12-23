@@ -18,6 +18,7 @@ from ponto_apoio.services.campaigns import (
     restore_campaign,
     set_campaign_status as update_campaign_status,
     set_send_status as update_send_status,
+    weekly_campaign_coverage,
     weekly_campaign_sends,
 )
 
@@ -62,11 +63,13 @@ def register_campaign_routes(app):
         if status not in {'all', 'open', 'closed'}:
             status = 'all'
         archived = request.args.get('view') == 'archived'
+        db = get_db()
         campaigns, total, page, pages = paginate(
-            list_campaigns(get_db(), status=status, archived=archived, search=search),
+            list_campaigns(db, status=status, archived=archived, search=search),
             request.args.get('page', 1, type=int))
         return render_template("campaigns.html", campaigns=campaigns, search=search, status=status,
-                               archived=archived, total=total, page=page, pages=pages)
+                               archived=archived, total=total, page=page, pages=pages,
+                               weekly_coverage=weekly_campaign_coverage(db, monday(date.today())))
 
     @app.get('/campaigns/<int:campaign_id>/archive-view')
     def archived_campaign_detail(campaign_id):

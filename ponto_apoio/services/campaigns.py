@@ -99,6 +99,13 @@ def weekly_campaign_sends(db, week):
     ).fetchall()
 
 
+def weekly_campaign_coverage(db, week):
+    """Conta os alunos ativos alcançados por pelo menos um outreach na semana."""
+    total = db.execute("SELECT COUNT(*) FROM students WHERE active = 1").fetchone()[0]
+    reached = {send["student_id"] for send in weekly_campaign_sends(db, week)}
+    return dict(week=week, total=total, reached=len(reached))
+
+
 def set_send_status(db, campaign_id, student_id, status, timestamp, *, from_student=False):
     """Atualiza o status de um destinatário e registra os horários relevantes."""
     cursor = db.execute(

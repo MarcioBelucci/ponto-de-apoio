@@ -1,0 +1,11 @@
+<section class="panel weekly-coverage" aria-labelledby="weekly-coverage-title">
+  <div class="section-title">
+    <div>
+      <h2 id="weekly-coverage-title">Cobertura de outreaches na semana</h2>
+      <p>Semana de {{ weekly_coverage.week.strftime('%d/%m/%Y') }}</p>
+    </div>
+  </div>
+  <p><strong>{{ weekly_coverage.reached }} de {{ weekly_coverage.total }} alunos ativos</strong> receberam pelo menos um outreach.</p>
+  <progress max="{{ weekly_coverage.total or 1 }}" value="{{ weekly_coverage.reached }}" aria-label="Cobertura da carteira ativa nesta semana"></progress>
+  <p class="hint">{{ weekly_coverage.total - weekly_coverage.reached }} sem envio registrado nesta semana.</p>
+</section>
