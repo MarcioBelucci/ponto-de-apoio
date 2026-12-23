@@ -116,9 +116,27 @@ def update_student(db, student_id, full_name, phone, email, program, notes, *, s
     )
     changed = cursor.rowcount > 0
     if changed and student_group is not None:
-        remove_pending_outside_audience(db, student_id=student_id)
-        add_student_to_open_campaigns(db, student_id)
+        sync_open_campaign_membership(db, student_id)
     return changed
+
+
+def sync_open_campaign_membership(db, student_id):
+    remove_pending_outside_audience(db, student_id=student_id)
+    add_student_to_open_campaigns(db, student_id)
+
+
+def update_student_groups(db, student_ids, student_group):
+    """Altera o grupo dos alunos ativos e ajusta seu público na mesma transação."""
+    updated = 0
+    for student_id in student_ids:
+        changed = db.execute(
+            "UPDATE students SET student_group=? WHERE id=? AND active=1 AND student_group<>?",
+            (student_group, student_id, student_group),
+        ).rowcount
+        if changed:
+            sync_open_campaign_membership(db, student_id)
+            updated += 1
+    return updated
 
 
 def archive_student(db, student_id, archived_at):
@@ -218,8 +236,7 @@ def merge_students(db, source_id, target_id):
     )
     db.execute("DELETE FROM weekly_outreach WHERE student_id=?", (source_id,))
     db.execute("UPDATE students SET merged_into=? WHERE id=?", (target_id, source_id))
-    remove_pending_outside_audience(db, student_id=target_id)
-    add_student_to_open_campaigns(db, target_id)
+    sync_open_campaign_membership(db, target_id)
     return True
 
 

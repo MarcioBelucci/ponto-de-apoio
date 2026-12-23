@@ -301,6 +301,58 @@ select {
 }
 
 
+.student-bulk-toggle {
+  margin-bottom: 0.75rem;
+}
+
+.student-bulk-toggle > summary {
+  cursor: pointer;
+}
+
+.student-bulk-group {
+  display: flex;
+  margin-top: 0.65rem;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.65rem 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--soft);
+}
+
+.student-bulk-group label,
+.student-select-row {
+  margin: 0;
+}
+
+.student-select-page,
+.student-select-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.student-select-page input,
+.student-select-row input {
+  width: auto;
+  margin: 0;
+  flex: none;
+}
+
+.student-select-row input {
+  display: none;
+}
+
+.student-bulk-toggle[open] + .list-table .student-select-row input {
+  display: block;
+}
+
+.student-bulk-group small {
+  display: block;
+  color: var(--muted);
+}
+
 input[name="update_contacts"] {
   display: inline-block;
   width: auto;

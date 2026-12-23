@@ -28,6 +28,7 @@ from ponto_apoio.services.students import (
     restore_student,
     student_history,
     update_student,
+    update_student_groups,
 )
 from ponto_apoio.services.weekly_goals import ACTIVITIES, monday
 from ponto_apoio.services.weekly_outreach import OUTREACH_TYPES
@@ -43,6 +44,39 @@ def register_student_routes(app):
         students, total, page, pages = paginate(list_students(get_db(), search, archived), request.args.get('page', 1, type=int))
         return render_template("students.html", students=students, search=search, archived=archived,
                                total=total, page=page, pages=pages, student_groups=STUDENT_GROUPS)
+
+    @app.post("/students/groups")
+    def change_student_groups():
+        destination = url_for("students", q=request.args.get("q"),
+                              page=request.args.get("page", type=int))
+        student_group = request.form.get("student_group")
+        if student_group == "none":
+            student_group = ""
+        if student_group not in STUDENT_GROUPS:
+            flash("Escolha o grupo que deseja aplicar.", "error")
+            return redirect(destination)
+
+        try:
+            student_ids = {int(value) for value in request.form.getlist("student_ids")}
+        except ValueError:
+            flash("Seleção inválida. Selecione os alunos novamente.", "error")
+            return redirect(destination)
+        if not student_ids:
+            flash("Selecione pelo menos um aluno.", "error")
+            return redirect(destination)
+        if any(not 0 < student_id < 2**63 for student_id in student_ids):
+            flash("Seleção inválida. Selecione os alunos novamente.", "error")
+            return redirect(destination)
+
+        db = get_db()
+        updated = update_student_groups(db, student_ids, student_group)
+        db.commit()
+        if updated:
+            students_label = "aluno" if updated == 1 else "alunos"
+            flash(f"Grupo atualizado para {STUDENT_GROUPS[student_group]} em {updated} {students_label}.", "success")
+        else:
+            flash("Nenhum grupo foi alterado. Confira a seleção e o grupo escolhido.", "error")
+        return redirect(destination)
 
     @app.get("/students/<int:student_id>/history")
     def student_history_page(student_id):

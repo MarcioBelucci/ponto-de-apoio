@@ -46,6 +46,59 @@ class ListPaginationTests(unittest.TestCase):
         self.assertNotIn(b'Aluno 00', response.data)
         self.assertIn('Nenhum aluno encontrado'.encode(), self.client.get('/students?view=archived&q=xyz').data)
 
+    def test_bulk_group_change_updates_open_campaigns_and_keeps_history(self):
+        self.db.execute("UPDATE students SET active=1, archived_at=NULL WHERE id<>1")
+        self.db.execute("UPDATE students SET student_group='pc' WHERE id IN (22, 23)")
+        pc = create_campaign(self.db, "Outreach PC", "Olá", "pc")
+        cd = create_campaign(self.db, "Outreach C&D", "Olá", "cd")
+        sent_at = "2026-11-27T10:00:00"
+        self.db.execute(
+            "UPDATE sends SET status='sent', sent_at=? WHERE campaign_id=? AND student_id=22",
+            (sent_at, pc),
+        )
+        self.db.commit()
+        with self.client.session_transaction() as session:
+            session["_csrf_token"] = "token"
+
+        selection = self.client.get("/students?q=aluno&page=2").get_data(as_text=True)
+        self.assertIn('<details class="student-bulk-toggle">', selection)
+        self.assertIn("Alterar grupo em lote", selection)
+        self.assertIn("Selecionar esta página", selection)
+        self.assertIn('value="22" form="student-bulk-group"', selection)
+        self.assertNotIn('value="2" form="student-bulk-group"', selection)
+        archived = self.client.get("/students?view=archived").get_data(as_text=True)
+        self.assertNotIn('id="student-bulk-group"', archived)
+
+        url = "/students/groups?q=aluno&page=2"
+        selected = ["22", "23", "23", "1"]
+        failed = self.client.post(url, data={
+            "_csrf_token": "token", "student_group": "both", "student_ids": selected,
+        }, follow_redirects=True)
+        self.assertIn("Escolha o grupo que deseja aplicar.", failed.get_data(as_text=True))
+        result = self.client.post(url, data={
+            "_csrf_token": "token", "student_group": "cd", "student_ids": selected,
+        }, follow_redirects=True)
+        self.assertEqual(result.request.path, "/students")
+        self.assertEqual(result.request.args.to_dict(), {"q": "aluno", "page": "2"})
+        self.assertIn("Grupo atualizado para C&amp;D em 2 alunos.", result.get_data(as_text=True))
+
+        def recipients(campaign_id):
+            return [tuple(row) for row in self.db.execute(
+                "SELECT student_id, status, sent_at FROM sends WHERE campaign_id=? ORDER BY student_id",
+                (campaign_id,),
+            )]
+
+        self.assertEqual(recipients(pc), [(22, "sent", sent_at)])
+        self.assertEqual(recipients(cd), [(22, "pending", None), (23, "pending", None)])
+        ungrouped = self.client.post(url, data={
+            "_csrf_token": "token", "student_group": "none", "student_ids": ["22", "23"],
+        }, follow_redirects=True)
+        self.assertIn("Grupo atualizado para Sem grupo em 2 alunos.", ungrouped.get_data(as_text=True))
+        self.assertEqual(recipients(pc), [(22, "sent", sent_at)])
+        self.assertEqual(recipients(cd), [])
+        groups = self.db.execute("SELECT id, student_group FROM students WHERE id IN (1, 22, 23) ORDER BY id")
+        self.assertEqual([tuple(row) for row in groups], [(1, ""), (22, ""), (23, "")])
+
     def test_archived_campaigns_filters_and_pages(self):
         response = self.client.get('/campaigns?view=archived&status=closed&q=semana')
         self.assertIn(b'Exibindo 20 de 25', response.data)

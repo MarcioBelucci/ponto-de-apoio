@@ -29,12 +29,47 @@
     <form method="get" action="{{ url_for('students') }}" class="student-search">{% if archived %}<input type="hidden" name="view" value="archived">{% endif %}<label for="student-search">Pesquisar aluno por nome</label><input id="student-search" type="search" name="q" value="{{ search }}" placeholder="Digite o nome"><button class="button" type="submit">Pesquisar</button>{% if search %} <a class="button" href="{{ url_for('students', view='archived' if archived else None) }}">Limpar pesquisa</a>{% endif %}</form>
     <div class="section-title"><div><h2 id="active-students-title">{{ total }} aluno(s) {{ 'arquivado(s)' if archived else 'ativo(s)' }}{% if search %} encontrado(s){% endif %}</h2>{% if total %}<p>Exibindo {{ students|length }} de {{ total }} · Página {{ page }} de {{ pages }}</p>{% endif %}</div></div>
     {% if students %}
+      {% if not archived %}
+        <details class="student-bulk-toggle">
+          <summary class="button small">Alterar grupo em lote</summary>
+          <form class="student-bulk-group" id="student-bulk-group" method="post" action="{{ url_for('change_student_groups', q=search or None, page=page) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <div data-student-bulk-selection hidden>
+              <label class="student-select-page">
+                <input type="checkbox" data-student-select-page>
+                Selecionar esta página
+              </label>
+              <small data-student-selection-count role="status" aria-atomic="true"></small>
+            </div>
+            <label>Grupo dos alunos selecionados
+              <select name="student_group" required>
+                <option value="" selected disabled>Escolha o grupo</option>
+                {% for group in ('pc', 'cd', '') %}
+                  <option value="{{ group or 'none' }}">{{ student_groups[group] }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button class="button small" type="submit">Aplicar grupo</button>
+          </form>
+        </details>
+      {% endif %}
       <table class="list-table" role="table">
         <thead><tr><th scope="col">Aluno</th><th scope="col">Telefone</th><th scope="col">Programa</th><th scope="col">Ações</th></tr></thead>
       <tbody role="rowgroup">
           {% for student in students %}
             <tr role="row">
-              <td role="cell"><strong>{{ student.full_name }}</strong>{% if student.student_group %} <span class="badge">{{ student_groups[student.student_group] }}</span>{% endif %}{% if student.email %}<br><small>{{ student.email }}</small>{% endif %}</td>
+              <td role="cell">
+                {% if not archived %}
+                  <span class="student-select-row">
+                    <input type="checkbox" name="student_ids" value="{{ student.id }}" form="student-bulk-group" aria-label="Selecionar {{ student.full_name }}">
+                    <strong>{{ student.full_name }}</strong>
+                  </span>
+                {% else %}
+                  <strong>{{ student.full_name }}</strong>
+                {% endif %}
+                {% if student.student_group %} <span class="badge">{{ student_groups[student.student_group] }}</span>{% endif %}
+                {% if student.email %}<br><small>{{ student.email }}</small>{% endif %}
+              </td>
               <td role="cell"><span class="recipient-label" aria-hidden="true">Telefone</span>{{ student.phone or 'Pendente' }}</td>
               <td role="cell"><span class="recipient-label" aria-hidden="true">Programa</span>{{ student.program }}</td>
               <td role="cell">
@@ -62,6 +97,7 @@
           {% endfor %}
         </tbody>
       </table>
+      {% if not archived %}<script src="{{ url_for('static', filename='student-bulk-group.js') }}" defer></script>{% endif %}
       {% if pages > 1 %}<nav aria-label="Páginas de alunos">{% if page > 1 %}<a class="button small" href="{{ url_for('students', q=search, view='archived' if archived else None, page=page-1) }}">Anterior</a>{% endif %}<span>Página {{ page }} de {{ pages }}</span>{% if page < pages %}<a class="button small" href="{{ url_for('students', q=search, view='archived' if archived else None, page=page+1) }}">Próxima</a>{% endif %}</nav>{% endif %}
     {% else %}
       <div class="empty">{% if search %}Nenhum aluno encontrado para esta pesquisa.{% elif archived %}Nenhum aluno arquivado.{% else %}Importe uma planilha ou adicione o primeiro aluno.{% endif %}</div>
