@@ -8,7 +8,7 @@
   <div class="page-heading">
     <div>
       <h1>{{ campaign.title }}</h1>
-      <p>{{ campaign.mentor }} · {{ 'Arquivado' if campaign.archived_at else campaign_statuses[campaign.status] }}</p>
+      <p>{{ campaign.mentor }} · {{ 'Arquivado' if campaign.archived_at else campaign_statuses[campaign.status] }} · Público {{ audiences[campaign.audience] }}</p>
     </div>
     <div class="pilot-actions">
       <a class="button" href="{{ url_for('pilot_campaigns', view='archived' if campaign.archived_at else None) }}">{{ 'Voltar aos arquivados' if campaign.archived_at else 'Voltar aos outreaches' }}</a>
@@ -66,6 +66,7 @@
                 <span class="recipient-label" aria-hidden="true">Aluno</span>
                 <a href="{{ url_for('student_details', student_id=row.student_id) }}">{{ row.name }}</a>
                 {% if row.ended_at %}<br><small>Atribuição encerrada</small>
+                {% elif not row.eligible %}<br><small>Aluno fora do público atual</small>
                 {% elif editable %}<br><small>{{ row.phone or 'Telefone pendente' }}</small>{% endif %}
               </td>
               <td role="cell" class="preview-text">
@@ -81,7 +82,7 @@
               </td>
               <td role="cell">
                 <span class="recipient-label" aria-hidden="true">Ações</span>
-                {% if editable and not row.ended_at %}
+                {% if editable and not row.ended_at and row.eligible %}
                   {% if row.status in ('pending', 'opened') %}
                     {% if row.query %}
                       <a class="button primary small" data-whatsapp-web target="_blank" rel="noopener noreferrer" href="https://web.whatsapp.com/send?{{ row.query }}">Abrir no WhatsApp Web</a>

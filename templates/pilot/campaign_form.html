@@ -7,7 +7,16 @@
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <label>Título<input name="title" value="{{ title|default('') }}" maxlength="120" required></label>
       <label>Mensagem-base<textarea name="message_template" rows="6" maxlength="3000" required>{{ message_template|default('') }}</textarea></label>
-      <p>Use <code>{nome}</code> para inserir o primeiro nome de cada aluno. O outreach inclui os alunos da sua carteira ativa.</p>
+      <label>Público
+        <select name="audience" aria-describedby="pilot-audience-hint">
+          {% for value, label in audiences.items() %}
+            {% set count = audience_counts[value] %}
+            <option value="{{ value }}"{% if audience == value %} selected{% endif %}>{{ label }} · {{ count }} {{ 'aluno' if count == 1 else 'alunos' }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <p class="hint" id="pilot-audience-hint">Todos inclui os alunos da sua carteira ativa, inclusive quem está sem grupo.</p>
+      <p>Use <code>{nome}</code> para inserir o primeiro nome de cada aluno.</p>
       <button type="submit" class="button primary">Criar outreach</button>
       <a class="button" href="{{ url_for('pilot_campaigns') }}">Cancelar</a>
     </form>

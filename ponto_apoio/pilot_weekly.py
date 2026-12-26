@@ -126,7 +126,7 @@ def list_mentors(db, week, current):
 def list_assignments(db, mentor, week):
     start, end = week_bounds(week)
     return db.execute("""
-        SELECT a.id, a.student_id, a.ended_at, s.name AS full_name, s.country, s.is_pc, s.is_cd,
+        SELECT a.id, a.student_id, a.ended_at, s.name AS full_name, s.country, s.student_group, s.group_needs_review,
                w.outreach_type, w.response_status, w.follow_up_day,
                w.doc_initial, w.doc_significant, w.doc_final
         FROM assignments a JOIN demo_students s ON s.id=a.student_id

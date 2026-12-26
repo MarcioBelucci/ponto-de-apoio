@@ -15,7 +15,10 @@ from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_auth import AuthUnavailable, SupabaseEmailAuth
 from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA
-from ponto_apoio.pilot_campaigns import SEND_STATUSES, assignment_campaign_history, list_campaigns, register_pilot_campaigns
+from ponto_apoio.pilot_campaigns import (
+    SEND_STATUSES, STUDENT_GROUPS, assignment_campaign_history, attach_to_open_campaigns,
+    list_campaigns, register_pilot_campaigns, remove_pending_outside_audience,
+)
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
@@ -64,8 +67,8 @@ STUDENT_PROFILE_COLUMNS = {
     "notes": "TEXT NOT NULL DEFAULT ''",
     "merged_into": "INTEGER REFERENCES demo_students(id)",
     "country": "TEXT NOT NULL DEFAULT ''",
-    "is_pc": "INTEGER NOT NULL DEFAULT 0 CHECK(is_pc IN (0, 1))",
-    "is_cd": "INTEGER NOT NULL DEFAULT 0 CHECK(is_cd IN (0, 1))",
+    "student_group": "TEXT NOT NULL DEFAULT '' CHECK(student_group IN ('', 'pc', 'cd'))",
+    "group_needs_review": "INTEGER NOT NULL DEFAULT 0 CHECK(group_needs_review IN (0, 1))",
 }
 
 
@@ -106,9 +109,21 @@ def create_pilot(config=None, email_auth=None):
         for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:
                 db.execute(f"ALTER TABLE demo_students ADD COLUMN {column} {definition}")
+        if "student_group" not in columns and {"is_pc", "is_cd"} <= columns:
+            db.execute("""
+                UPDATE demo_students
+                SET student_group=CASE
+                      WHEN is_pc=1 AND is_cd=0 THEN 'pc'
+                      WHEN is_pc=0 AND is_cd=1 THEN 'cd'
+                      ELSE ''
+                    END,
+                    group_needs_review=CASE WHEN is_pc=1 AND is_cd=1 THEN 1 ELSE 0 END
+            """)
         campaign_columns = {column[0] for column in db.execute("SELECT * FROM pilot_campaigns LIMIT 0").description}
         if "archived_at" not in campaign_columns:
             db.execute("ALTER TABLE pilot_campaigns ADD COLUMN archived_at TEXT")
+        if "audience" not in campaign_columns:
+            db.execute("ALTER TABLE pilot_campaigns ADD COLUMN audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all', 'pc', 'cd'))")
         db.execute("UPDATE demo_students SET program='BYU MLP' WHERE program='BIU MLP'")
         if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
             seed_pilot(db, app.config)
@@ -229,10 +244,10 @@ def create_pilot(config=None, email_auth=None):
         search = request.args.get("q", "").strip()
         terms = normalize_search(search).split()
         visible_students = db.execute("""
-            SELECT s.id, s.name, s.country, s.is_pc, s.is_cd
+            SELECT s.id, s.name, s.country, s.student_group, s.group_needs_review
             FROM demo_students s JOIN assignments a ON s.id=a.student_id
             WHERE ? OR a.mentor_id=?
-            GROUP BY s.id, s.name, s.country, s.is_pc, s.is_cd
+            GROUP BY s.id, s.name, s.country, s.student_group, s.group_needs_review
             HAVING MAX(CASE WHEN a.ended_at IS NULL THEN 1 ELSE 0 END)=?
             ORDER BY LOWER(s.name), s.name, s.id
         """, (supervisor, g.account["id"], 0 if history else 1)).fetchall()
@@ -285,7 +300,7 @@ def create_pilot(config=None, email_auth=None):
                 SELECT s.id FROM demo_students s JOIN linked l ON s.merged_into=l.id WHERE ?
             )
             SELECT a.id, a.student_id, a.ended_at, a.demo_activity, m.name AS mentor, s.name AS student,
-                   s.country, s.is_pc, s.is_cd, s.phone, s.email, s.program, s.notes, s.merged_into,
+                   s.country, s.student_group, s.group_needs_review, s.phone, s.email, s.program, s.notes, s.merged_into,
                    d.week_start AS drop_week, d.reason AS drop_reason
             FROM assignments a JOIN accounts m ON a.mentor_id=m.id
             JOIN demo_students s ON a.student_id=s.id
@@ -299,7 +314,7 @@ def create_pilot(config=None, email_auth=None):
         duplicates = merge_candidates(db, assignments[0]) if supervisor else []
         return render_template(
             "pilot/student.html", student_id=student_id, assignments=assignments,
-            supervisor=supervisor, mentors=mentors, duplicates=duplicates,
+            supervisor=supervisor, mentors=mentors, duplicates=duplicates, student_groups=STUDENT_GROUPS,
             weekly_history=assignment_history(db, assignments),
             campaign_history=assignment_campaign_history(db, assignments), send_statuses=SEND_STATUSES,
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
@@ -319,13 +334,21 @@ def create_pilot(config=None, email_auth=None):
                     "UPDATE demo_students SET country=? WHERE id=? AND merged_into IS NULL", (country, student_id),
                 ).rowcount
             else:
+                mentor_id = g.account["id"]
+                assignment_id = request.form.get("assignment_id", type=int)
+                student_group = request.form.get("student_group")
+                if student_group not in STUDENT_GROUPS:
+                    abort(400)
                 changed = db.execute("""
-                    UPDATE demo_students SET is_pc=?, is_cd=? WHERE id=? AND EXISTS (
+                    UPDATE demo_students SET student_group=?, group_needs_review=0
+                    WHERE id=? AND merged_into IS NULL AND EXISTS (
                         SELECT 1 FROM assignments a JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
                         WHERE a.id=? AND a.student_id=demo_students.id AND a.mentor_id=? AND a.ended_at IS NULL
                     )
-                """, (int(request.form.get("is_pc") == "1"), int(request.form.get("is_cd") == "1"),
-                      student_id, request.form.get("assignment_id", type=int), g.account["id"])).rowcount
+                """, (student_group, student_id, assignment_id, mentor_id)).rowcount
+                if changed:
+                    remove_pending_outside_audience(db, assignment_id=assignment_id)
+                    attach_to_open_campaigns(db, assignment_id, mentor_id)
             if not changed:
                 abort(404)
         flash("Identificação do aluno atualizada.", "success")

@@ -59,8 +59,7 @@
   font-weight: 700;
 }
 
-.pilot-student-badges,
-.pilot-identification-checks {
+.pilot-student-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
@@ -79,22 +78,6 @@
   overflow-wrap: anywhere;
 }
 
-.pilot-identification-checks {
-  gap: 0.85rem;
-}
-
-.pilot-identification-checks label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.pilot-identification-checks input {
-  display: inline;
-  width: auto;
-  margin: 0;
-  accent-color: var(--green);
-}
 
 .pilot-choice {
   color: #172a34;

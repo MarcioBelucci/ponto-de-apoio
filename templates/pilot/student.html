@@ -45,10 +45,14 @@
       <form method="post" action="{{ url_for('update_student_identification', student_id=student_id) }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="assignment_id" value="{{ student.id }}">
-        <div class="pilot-identification-checks">
-          <label><input type="checkbox" name="is_pc" value="1"{% if student.is_pc %} checked{% endif %}> PC</label>
-          <label><input type="checkbox" name="is_cd" value="1"{% if student.is_cd %} checked{% endif %}> C&amp;D</label>
-        </div>
+        {% if student.group_needs_review %}<p class="hint">O cadastro anterior tinha os dois grupos marcados. Confirme o grupo correto.</p>{% endif %}
+        <label>Grupo
+          <select name="student_group">
+            {% for value, label in student_groups.items() %}
+              <option value="{{ value }}"{% if student.student_group == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
         <button class="button primary" type="submit">Salvar identificação</button>
       </form>
     </section>

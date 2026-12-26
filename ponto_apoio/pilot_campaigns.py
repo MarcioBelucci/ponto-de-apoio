@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS pilot_campaigns (
     mentor_id INTEGER NOT NULL REFERENCES accounts(id),
     title TEXT NOT NULL,
     message_template TEXT NOT NULL,
+    audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all', 'pc', 'cd')),
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at TEXT
@@ -30,6 +31,8 @@ CREATE TABLE IF NOT EXISTS pilot_campaign_recipients (
 );
 """
 
+STUDENT_GROUPS = {"": "Sem grupo", "pc": "PC", "cd": "C&D"}
+CAMPAIGN_AUDIENCES = {"all": "Todos", "pc": STUDENT_GROUPS["pc"], "cd": STUDENT_GROUPS["cd"]}
 CAMPAIGN_STATUSES = {"open": "Em andamento", "closed": "Encerrado"}
 SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "skip": "Não enviar"}
 
@@ -37,7 +40,12 @@ SEND_STATUSES = {"pending": "Pendente", "opened": "Aberto", "sent": "Enviado", "
 def attach_to_open_campaigns(db, assignment_id, mentor_id):
     db.execute("""
         INSERT INTO pilot_campaign_recipients(campaign_id, assignment_id)
-        SELECT id, ? FROM pilot_campaigns WHERE mentor_id=? AND status='open' AND archived_at IS NULL
+        SELECT c.id, a.id FROM assignments a
+        JOIN demo_students s ON s.id=a.student_id
+        JOIN pilot_campaigns c ON c.mentor_id=a.mentor_id
+        WHERE a.id=? AND a.mentor_id=? AND a.ended_at IS NULL
+          AND c.status='open' AND c.archived_at IS NULL
+          AND (c.audience='all' OR c.audience=s.student_group)
         ON CONFLICT (campaign_id, assignment_id) DO NOTHING
     """, (assignment_id, mentor_id))
 
@@ -45,9 +53,43 @@ def attach_to_open_campaigns(db, assignment_id, mentor_id):
 def include_active_portfolio(db, campaign_id, mentor_id):
     db.execute("""
         INSERT INTO pilot_campaign_recipients(campaign_id, assignment_id)
-        SELECT ?, id FROM assignments WHERE mentor_id=? AND ended_at IS NULL
+        SELECT c.id, a.id FROM pilot_campaigns c
+        JOIN assignments a ON a.mentor_id=c.mentor_id AND a.ended_at IS NULL
+        JOIN demo_students s ON s.id=a.student_id
+        WHERE c.id=? AND c.mentor_id=? AND c.status='open' AND c.archived_at IS NULL
+          AND (c.audience='all' OR c.audience=s.student_group)
         ON CONFLICT (campaign_id, assignment_id) DO NOTHING
     """, (campaign_id, mentor_id))
+
+
+def remove_pending_outside_audience(db, *, campaign_id=None, assignment_id=None):
+    """Atualiza só as pendências sem envio de atribuições ativas."""
+    db.execute("""
+        DELETE FROM pilot_campaign_recipients
+        WHERE status='pending' AND sent_at IS NULL
+          AND campaign_id=COALESCE(?, campaign_id)
+          AND assignment_id=COALESCE(?, assignment_id)
+          AND EXISTS (
+              SELECT 1 FROM pilot_campaigns c
+              JOIN assignments a ON a.id=pilot_campaign_recipients.assignment_id AND a.mentor_id=c.mentor_id
+              JOIN demo_students s ON s.id=a.student_id
+              WHERE c.id=pilot_campaign_recipients.campaign_id AND c.status='open' AND c.archived_at IS NULL
+                AND a.ended_at IS NULL AND c.audience<>'all' AND c.audience<>s.student_group
+          )
+    """, (campaign_id, assignment_id))
+
+
+def active_audience_counts(db, mentor_id):
+    counts = dict.fromkeys(STUDENT_GROUPS, 0)
+    for row in db.execute("""
+        SELECT s.student_group, COUNT(*) AS total
+        FROM assignments a JOIN demo_students s ON s.id=a.student_id
+        WHERE a.mentor_id=? AND a.ended_at IS NULL
+        GROUP BY s.student_group
+    """, (mentor_id,)):
+        counts[row["student_group"]] = row["total"]
+    counts["all"] = sum(counts.values())
+    return counts
 
 
 def campaign_for(db, campaign_id, owner_required=False):
@@ -89,13 +131,13 @@ def assignment_campaign_history(db, assignments):
 
 def list_campaigns(db, mentor_id, *, archived=False, status="", limit=None):
     sql = """
-        SELECT c.id, c.title, c.status, m.name AS mentor, COUNT(r.assignment_id) AS total,
+        SELECT c.id, c.title, c.status, c.audience, m.name AS mentor, COUNT(r.assignment_id) AS total,
                SUM(CASE WHEN r.status='sent' THEN 1 ELSE 0 END) AS sent
         FROM pilot_campaigns c JOIN accounts m ON m.id=c.mentor_id
         LEFT JOIN pilot_campaign_recipients r ON r.campaign_id=c.id
         WHERE (? OR c.mentor_id=?) AND (c.archived_at IS NOT NULL)=?
           AND (?='' OR c.status=?)
-        GROUP BY c.id, c.title, c.status, m.name
+        GROUP BY c.id, c.title, c.status, c.audience, m.name
         ORDER BY c.id DESC
     """
     params = (mentor_id is None, mentor_id, archived, status, status)
@@ -124,28 +166,39 @@ def register_pilot_campaigns(app, get_db):
         return render_template(
             "pilot/campaigns.html", campaigns=rows, page=page, pages=pages,
             search=search, status=status, archived=archived, campaign_statuses=CAMPAIGN_STATUSES,
+            audiences=CAMPAIGN_AUDIENCES,
         )
 
     @app.route("/outreaches/novo", methods=["GET", "POST"])
     def pilot_new_campaign():
         if g.account["role"] != "mentor":
             abort(403)
-        if request.method == "GET":
-            return render_template("pilot/campaign_form.html")
-        title = " ".join(request.form.get("title", "").split())
-        message = request.form.get("message_template", "").strip()
-        if not title or len(title) > 120 or not message or len(message) > 3000:
-            flash("Informe um título de até 120 caracteres e uma mensagem de até 3.000 caracteres.", "error")
-            return render_template("pilot/campaign_form.html", title=title, message_template=message), 400
-
         db = get_db()
         mentor_id = g.account["id"]
+        title = " ".join(request.form.get("title", "").split())
+        message = request.form.get("message_template", "").strip()
+        audience = request.form.get("audience", "all")
+
+        def form():
+            return render_template(
+                "pilot/campaign_form.html", title=title, message_template=message, audience=audience,
+                audiences=CAMPAIGN_AUDIENCES, audience_counts=active_audience_counts(db, mentor_id),
+            )
+
+        if request.method == "GET":
+            return form()
+        if audience not in CAMPAIGN_AUDIENCES:
+            flash("Escolha um público válido para o outreach.", "error")
+            return form(), 400
+        if not title or len(title) > 120 or not message or len(message) > 3000:
+            flash("Informe um título de até 120 caracteres e uma mensagem de até 3.000 caracteres.", "error")
+            return form(), 400
         with db.transaction():
             if not db.execute("SELECT 1 FROM accounts WHERE id=? AND enabled=1", (mentor_id,)).fetchone():
                 abort(403)
             campaign_id = db.execute("""
-                INSERT INTO pilot_campaigns(mentor_id, title, message_template) VALUES (?, ?, ?) RETURNING id
-            """, (mentor_id, title, message)).fetchone()["id"]
+                INSERT INTO pilot_campaigns(mentor_id, title, message_template, audience) VALUES (?, ?, ?, ?) RETURNING id
+            """, (mentor_id, title, message, audience)).fetchone()["id"]
             include_active_portfolio(db, campaign_id, mentor_id)
         flash("Outreach criado.", "success")
         return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
@@ -157,9 +210,12 @@ def register_pilot_campaigns(app, get_db):
         editable = g.account["role"] == "mentor" and not campaign["archived_at"] and campaign["status"] == "open"
         recipients = db.execute("""
             SELECT a.id AS assignment_id, a.student_id, a.ended_at, s.name, r.status, r.sent_at,
-                   CASE WHEN ? AND a.ended_at IS NULL THEN s.phone ELSE '' END AS phone
+                   (c.audience='all' OR c.audience=s.student_group) AS eligible,
+                   CASE WHEN ? AND a.ended_at IS NULL AND (c.audience='all' OR c.audience=s.student_group)
+                        THEN s.phone ELSE '' END AS phone
             FROM pilot_campaign_recipients r
             JOIN assignments a ON a.id=r.assignment_id
+            JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
             JOIN demo_students s ON s.id=a.student_id
             WHERE r.campaign_id=? AND a.mentor_id=?
             ORDER BY LOWER(s.name), a.id
@@ -182,7 +238,7 @@ def register_pilot_campaigns(app, get_db):
         return render_template(
             "pilot/campaign_detail.html", campaign=campaign, editable=editable, rows=rows,
             search=search, status=status, page=page, pages=pages, total=total, statuses=SEND_STATUSES,
-            campaign_statuses=CAMPAIGN_STATUSES, outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
+            campaign_statuses=CAMPAIGN_STATUSES, audiences=CAMPAIGN_AUDIENCES, outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
             sent=sum(row["status"] == "sent" for row in recipients), recipient_count=len(recipients),
         )
 
@@ -198,6 +254,7 @@ def register_pilot_campaigns(app, get_db):
                 abort(409)
             db.execute("UPDATE pilot_campaigns SET status=? WHERE id=?", (status, campaign_id))
             if status == "open":
+                remove_pending_outside_audience(db, campaign_id=campaign_id)
                 include_active_portfolio(db, campaign_id, campaign["mentor_id"])
         flash("Outreach reaberto." if status == "open" else "Outreach encerrado.", "success")
         return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
@@ -247,7 +304,10 @@ def register_pilot_campaigns(app, get_db):
             recipient = db.execute("""
                 SELECT r.status FROM pilot_campaign_recipients r
                 JOIN assignments a ON a.id=r.assignment_id AND a.ended_at IS NULL
+                JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
+                JOIN demo_students s ON s.id=a.student_id
                 WHERE r.campaign_id=? AND r.assignment_id=? AND a.mentor_id=?
+                  AND (c.audience='all' OR c.audience=s.student_group)
             """, (campaign_id, assignment_id, campaign["mentor_id"])).fetchone()
             if not recipient:
                 abort(404)

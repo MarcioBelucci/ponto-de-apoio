@@ -305,7 +305,7 @@ class SharedPilotTests(unittest.TestCase):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         result = supervisor.post("/alunos", data={
             "_csrf": csrf(supervisor.get("/carteira")), "name": "Clara Exemplo", "mentor": 2,
-            "country": "  Brasil  ", "is_pc": "1", "is_cd": "1",
+            "country": "  Brasil  ", "student_group": "pc",
         })
         self.assertEqual(result.location, "/alunos/3")
         student_page = "/alunos/3"
@@ -316,23 +316,24 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn(f'{badges}>PC</span>', original)
         self.assertNotIn(f'{badges}>C&amp;D</span>', original)
         self.assertEqual(second.post(endpoint, data={
-            "_csrf": csrf(second.get("/carteira")), "assignment_id": 3, "is_pc": "1",
+            "_csrf": csrf(second.get("/carteira")), "assignment_id": 3, "student_group": "pc",
         }).status_code, 404)
 
         first_token = csrf(first.get(student_page))
         self.assertEqual(first.post(endpoint, data={
-            "_csrf": first_token, "assignment_id": 3, "is_pc": "1", "is_cd": "1",
+            "_csrf": first_token, "assignment_id": 3, "student_group": "pc",
         }).status_code, 302)
         self.assertEqual(self.save_weekly(first, 3, "outreach_type", "ra").status_code, 200)
         self.assertEqual(self.save_weekly(first, 3, "response_status", "impactful").status_code, 200)
         self.assertEqual(self.save_weekly(first, 3, "follow_up_day", "4").status_code, 200)
         weekly = first.get("/acompanhamento").get_data(as_text=True)
         for visible in (
-            f'{badges}>PC</span>', f'{badges}>C&amp;D</span>', f'{badges}>Brasil</span>',
+            f'{badges}>PC</span>', f'{badges}>Brasil</span>',
             'data-tone="green" selected title="RA">RA', 'data-tone="yellow" selected title="Significativa de Impacto">Impacto',
             'data-tone="lilac" selected title="Padrão">Padrão', '<option value="" selected>Selecione</option>',
         ):
             self.assertIn(visible, weekly)
+        self.assertNotIn(f'{badges}>C&amp;D</span>', weekly)
         report = supervisor.get("/acompanhamento?mentor=2").get_data(as_text=True)
         self.assertIn('data-tone="green" title="RA">RA</span>', report)
         self.assertIn('data-tone="yellow" title="Significativa de Impacto">Impacto</span>', report)
@@ -340,11 +341,11 @@ class SharedPilotTests(unittest.TestCase):
 
         supervisor_token = csrf(supervisor.get(student_page))
         supervisor.post(student_page + "/transferir", data={"_csrf": supervisor_token, "mentor": 3})
-        self.assertEqual(first.post(endpoint, data={"_csrf": first_token, "assignment_id": 3}).status_code, 404)
+        self.assertEqual(first.post(endpoint, data={"_csrf": first_token, "assignment_id": 3, "student_group": ""}).status_code, 404)
         self.assertNotIn(f'{badges}>PC</span>', first.get(student_page).get_data(as_text=True))
         self.assertIn(f'{badges}>PC</span>', second.get(student_page).get_data(as_text=True))
         self.assertEqual(second.post(endpoint, data={
-            "_csrf": csrf(second.get(student_page)), "assignment_id": 4, "is_cd": "1", "country": "Chile",
+            "_csrf": csrf(second.get(student_page)), "assignment_id": 4, "student_group": "cd", "country": "Chile",
         }).status_code, 302)
         updated = second.get("/acompanhamento").get_data(as_text=True)
         self.assertNotIn(f'{badges}>PC</span>', updated)
@@ -960,6 +961,77 @@ class SharedPilotTests(unittest.TestCase):
         self.assertNotIn(b"Davi Exemplo", filtered)
         self.assertNotIn(b"Marcar enviado", filtered)
 
+    def test_campaign_audience_uses_only_the_current_mentor_assignments(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        chief = {"_csrf": csrf(supervisor.get("/carteira"))}
+        owner = {"_csrf": csrf(first.get("/carteira"))}
+        other = {"_csrf": csrf(second.get("/carteira"))}
+
+        def create(client, access, title, **fields):
+            response = client.post("/outreaches/novo", data={
+                **access, "title": title, "message_template": "Olá, {nome}!", **fields,
+            })
+            self.assertEqual(response.status_code, 302)
+            return response.location
+
+        form = first.get("/outreaches/novo").get_data(as_text=True)
+        self.assertIn('<option value="all" selected>Todos · 1 aluno</option>', form)
+        self.assertIn('<option value="pc">PC · 0 alunos</option>', form)
+        self.assertEqual(first.post("/outreaches/novo", data={
+            **owner, "title": "Inválido", "message_template": "Olá!", "audience": "both",
+        }).status_code, 400)
+        self.assertEqual(supervisor.get("/outreaches/novo").status_code, 403)
+        all_url = create(first, owner, "Boas-vindas de Ana")
+        pc_url = create(first, owner, "Orientação anterior PC", audience="pc")
+        cd_url = create(first, owner, "Orientação anterior CD", audience="cd")
+        next_url = create(second, other, "Orientação do novo mentor", audience="cd")
+
+        self.assertIn(b"Ana Exemplo", first.get(all_url).data)
+        self.assertNotIn(b"Bruno Exemplo", first.get(all_url).data)
+        self.assertNotIn(b"Ana Exemplo", first.get(pc_url).data)
+        self.assertEqual(second.get(pc_url).status_code, 404)
+        identity = "/alunos/1/identificacao"
+        self.assertEqual(second.post(identity, data={
+            **other, "assignment_id": 1, "student_group": "pc",
+        }).status_code, 404)
+        self.assertEqual(first.post(identity, data={
+            **owner, "assignment_id": 1, "student_group": "both",
+        }).status_code, 400)
+        self.assertEqual(first.post(identity, data={
+            **owner, "assignment_id": 1, "student_group": "pc",
+        }).status_code, 302)
+        self.assertIn(b"Ana Exemplo", first.get(pc_url).data)
+        self.assertIn(b"Ana Exemplo", supervisor.get(pc_url).data)
+        self.assertNotIn(b"Marcar enviado", supervisor.get(pc_url).data)
+        self.assertNotIn(b"Ana Exemplo", first.get(cd_url).data)
+        self.assertNotIn(b"Ana Exemplo", second.get(next_url).data)
+
+        recipient = pc_url + "/destinatarios/1"
+        self.assertEqual(first.post(recipient, data={
+            **owner, "week": current_week().isoformat(), "outreach_type": "ra", "send_status": "sent",
+        }).status_code, 302)
+        self.assertEqual(first.post(identity, data={
+            **owner, "assignment_id": 1, "student_group": "cd",
+        }).status_code, 302)
+        self.assertIn(b"1 de 1 enviados", first.get(pc_url).data)
+        self.assertEqual(first.post(recipient, data={**owner, "send_status": "pending"}).status_code, 404)
+        self.assertIn(b"Ana Exemplo", first.get(cd_url).data)
+
+        first.post(cd_url + "/situacao", data={**owner, "status": "closed"})
+        first.post(identity, data={**owner, "assignment_id": 1, "student_group": ""})
+        self.assertIn(b"Ana Exemplo", first.get(cd_url).data)
+        first.post(cd_url + "/situacao", data={**owner, "status": "open"})
+        self.assertNotIn(b"Ana Exemplo", first.get(cd_url).data)
+        first.post(identity, data={**owner, "assignment_id": 1, "student_group": "cd"})
+        supervisor.post("/alunos/1/transferir", data={**chief, "mentor": 3})
+        self.assertEqual(first.post(identity, data={
+            **owner, "assignment_id": 1, "student_group": "pc",
+        }).status_code, 404)
+        self.assertIn("Orientação anterior PC".encode(), first.get("/alunos/1").data)
+        self.assertNotIn("Orientação anterior PC".encode(), second.get("/alunos/1").data)
+        self.assertIn(b"Ana Exemplo", second.get(next_url).data)
+        self.assertIn(b"1 de 1 enviados", supervisor.get(pc_url).data)
+
     def test_campaign_list_combines_title_status_archive_and_pagination(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
@@ -1053,6 +1125,44 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(first.post("/outreaches/1/arquivar", data={"_csrf": csrf(first.get("/carteira"))}).status_code, 302)
         create_pilot(config, self.auth)
         self.assertIn(b"Campanha anterior", first.get("/outreaches?view=archived").data)
+
+    def test_migrates_exclusive_groups_without_touching_old_campaign_recipients(self):
+        config = self.app.config
+        first = self.enter(self.emails[1])
+        token = csrf(first.get("/carteira"))
+        first.post("/outreaches/novo", data={
+            "_csrf": token, "title": "Campanha anterior", "message_template": "Mensagem fictícia",
+        })
+        first.post("/outreaches/1/destinatarios/1", data={
+            "_csrf": token, "week": current_week().isoformat(), "outreach_type": "ra", "send_status": "sent",
+        })
+        with closing(sqlite3.connect(config["PILOT_DATABASE"])) as db, db:
+            original = db.execute("SELECT * FROM pilot_campaign_recipients").fetchall()
+            db.execute("ALTER TABLE pilot_campaigns DROP COLUMN audience")
+            db.execute("ALTER TABLE demo_students DROP COLUMN student_group")
+            db.execute("ALTER TABLE demo_students DROP COLUMN group_needs_review")
+            db.execute("ALTER TABLE demo_students ADD COLUMN is_pc INTEGER NOT NULL DEFAULT 0")
+            db.execute("ALTER TABLE demo_students ADD COLUMN is_cd INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE demo_students SET is_pc=1, is_cd=1 WHERE id=1")
+            db.execute("UPDATE demo_students SET is_cd=1 WHERE id=2")
+            db.execute("INSERT INTO demo_students(name, is_pc) VALUES ('Clara fictícia', 1)")
+            db.execute("INSERT INTO demo_students(name) VALUES ('Diego fictício')")
+
+        create_pilot(config, self.auth)
+        self.assertIn(b"Grupo a revisar", first.get("/alunos/1").data)
+        self.assertIn(b"1 de 1 enviados", first.get("/outreaches/1").data)
+        with closing(sqlite3.connect(config["PILOT_DATABASE"])) as db:
+            self.assertEqual(db.execute(
+                "SELECT student_group, group_needs_review FROM demo_students ORDER BY id",
+            ).fetchall(), [("", 1), ("cd", 0), ("pc", 0), ("", 0)])
+            self.assertEqual(db.execute("SELECT audience FROM pilot_campaigns").fetchall(), [("all",)])
+            self.assertEqual(db.execute("SELECT * FROM pilot_campaign_recipients").fetchall(), original)
+
+        first.post("/alunos/1/identificacao", data={"_csrf": token, "assignment_id": 1, "student_group": "pc"})
+        create_pilot(config, self.auth)
+        student = first.get("/alunos/1").data
+        self.assertIn(b'class="pilot-student-badge">PC</span>', student)
+        self.assertNotIn(b"Grupo a revisar", student)
 
     def test_provider_payloads_and_verified_address(self):
         adapter = SupabaseEmailAuth("https://pilot.example.org", "public-key")

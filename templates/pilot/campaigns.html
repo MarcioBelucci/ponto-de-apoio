@@ -38,7 +38,7 @@
               <tr>
                 <td><a href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) }}">{{ campaign.title }}</a></td>
                 {% if g.account.role == 'supervisor' %}<td>{{ campaign.mentor }}</td>{% endif %}
-                <td><span class="badge {{ campaign.status }}">{{ campaign_statuses[campaign.status] }}</span></td>
+                <td><span class="badge {{ campaign.status }}">{{ campaign_statuses[campaign.status] }}</span> <span class="badge">{{ audiences[campaign.audience] }}</span></td>
                 <td>{{ campaign.sent }}/{{ campaign.total }}</td>
               </tr>
             {% endfor %}
