@@ -7,7 +7,7 @@ from flask import abort, flash, g, redirect, render_template, request, url_for
 
 from ponto_apoio.pagination import paginate
 from ponto_apoio.pilot_db import utc_timestamp
-from ponto_apoio.pilot_weekly import BRASILIA, OUTREACH_TYPES, current_week, save_weekly_field
+from ponto_apoio.pilot_weekly import BRASILIA, OUTREACH_TYPES, current_week, save_weekly_field, week_bounds
 from ponto_apoio.services.students import first_name, normalize_search
 
 
@@ -112,17 +112,23 @@ def assignment_campaign_history(db, assignments):
     assignment_ids = tuple(assignment["id"] for assignment in assignments)
     placeholders = ", ".join("?" for _ in assignment_ids)
     rows = db.execute(f"""
-        SELECT c.id AS campaign_id, c.title, c.archived_at, m.name AS mentor, r.status, r.sent_at, a.ended_at
+        SELECT c.id AS campaign_id, c.title, c.archived_at, m.name AS mentor, r.status, r.sent_at, a.ended_at,
+               a.id AS assignment_id, c.message_template, s.name, s.phone,
+               CASE WHEN c.status='open' AND c.archived_at IS NULL AND a.ended_at IS NULL
+                     AND (c.audience='all' OR c.audience=s.student_group) THEN 1 ELSE 0 END AS editable
         FROM pilot_campaign_recipients r
         JOIN assignments a ON a.id=r.assignment_id
         JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
         JOIN accounts m ON m.id=a.mentor_id
+        JOIN demo_students s ON s.id=a.student_id
         WHERE r.assignment_id IN ({placeholders})
         ORDER BY c.created_at DESC, c.id DESC, a.id DESC
     """, assignment_ids)
     history = []
     for row in rows:
         entry = dict(row)
+        entry['message'] = entry['message_template'].replace('{nome}', first_name(entry['name']))
+        entry['query'] = urlencode({'phone': entry['phone'], 'text': entry['message']}, quote_via=quote) if entry['phone'] else ''
         if entry["sent_at"]:
             entry["sent_at"] = datetime.fromisoformat(entry["sent_at"]).replace(tzinfo=timezone.utc).astimezone(BRASILIA)
         history.append(entry)
@@ -147,6 +153,29 @@ def list_campaigns(db, mentor_id, *, archived=False, status="", limit=None):
     return db.execute(sql, params).fetchall()
 
 
+def weekly_campaign_coverage(db, mentor_id, week):
+    start, end = week_bounds(week)
+    counts = db.execute("""
+        SELECT s.student_group, COUNT(*) AS total,
+               SUM(CASE WHEN EXISTS (
+                   SELECT 1 FROM pilot_campaign_recipients r
+                   JOIN assignments delivered ON delivered.id=r.assignment_id
+                   WHERE delivered.student_id=a.student_id AND (? OR delivered.id=a.id)
+                     AND r.status='sent' AND r.sent_at>=? AND r.sent_at<?
+               ) THEN 1 ELSE 0 END) AS reached
+        FROM assignments a JOIN demo_students s ON s.id=a.student_id
+        JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
+        WHERE a.ended_at IS NULL AND (? OR a.mentor_id=?)
+        GROUP BY s.student_group
+    """, (mentor_id is None, start, end, mentor_id is None, mentor_id)).fetchall()
+    by_group = {row['student_group']: dict(row) for row in counts}
+    groups = [dict(label=label, total=by_group.get(code, {}).get('total', 0),
+                   reached=by_group.get(code, {}).get('reached', 0))
+              for code, label in STUDENT_GROUPS.items() if code or code in by_group]
+    return dict(week=week, groups=groups, total=sum(group['total'] for group in groups),
+                reached=sum(group['reached'] for group in groups))
+
+
 def register_pilot_campaigns(app, get_db):
     @app.get("/outreaches")
     def pilot_campaigns():
@@ -156,7 +185,8 @@ def register_pilot_campaigns(app, get_db):
             status = ""
         archived = request.args.get("view") == "archived"
         mentor_id = None if g.account["role"] == "supervisor" else g.account["id"]
-        campaigns = list_campaigns(get_db(), mentor_id, archived=archived, status=status)
+        db = get_db()
+        campaigns = list_campaigns(db, mentor_id, archived=archived, status=status)
         terms = normalize_search(search).split()
         filtered = [
             campaign for campaign in campaigns
@@ -166,23 +196,29 @@ def register_pilot_campaigns(app, get_db):
         return render_template(
             "pilot/campaigns.html", campaigns=rows, page=page, pages=pages,
             search=search, status=status, archived=archived, campaign_statuses=CAMPAIGN_STATUSES,
-            audiences=CAMPAIGN_AUDIENCES,
+            audiences=CAMPAIGN_AUDIENCES, weekly_coverage=weekly_campaign_coverage(db, mentor_id, current_week()),
         )
 
     @app.route("/outreaches/novo", methods=["GET", "POST"])
-    def pilot_new_campaign():
+    @app.route("/outreaches/<int:campaign_id>/editar", methods=["GET", "POST"])
+    def pilot_new_campaign(campaign_id=None):
         if g.account["role"] != "mentor":
             abort(403)
         db = get_db()
         mentor_id = g.account["id"]
-        title = " ".join(request.form.get("title", "").split())
-        message = request.form.get("message_template", "").strip()
-        audience = request.form.get("audience", "all")
+        campaign = campaign_for(db, campaign_id, owner_required=True) if campaign_id is not None else None
+        if campaign and campaign["archived_at"]:
+            abort(409)
+        values = dict(campaign) if request.method == "GET" and campaign else request.form
+        title = " ".join(values.get("title", "").split())
+        message = values.get("message_template", "").strip()
+        audience = values.get("audience", "all")
 
         def form():
             return render_template(
                 "pilot/campaign_form.html", title=title, message_template=message, audience=audience,
                 audiences=CAMPAIGN_AUDIENCES, audience_counts=active_audience_counts(db, mentor_id),
+                campaign=campaign,
             )
 
         if request.method == "GET":
@@ -196,11 +232,20 @@ def register_pilot_campaigns(app, get_db):
         with db.transaction():
             if not db.execute("SELECT 1 FROM accounts WHERE id=? AND enabled=1", (mentor_id,)).fetchone():
                 abort(403)
-            campaign_id = db.execute("""
-                INSERT INTO pilot_campaigns(mentor_id, title, message_template, audience) VALUES (?, ?, ?, ?) RETURNING id
-            """, (mentor_id, title, message, audience)).fetchone()["id"]
+            if campaign:
+                campaign = campaign_for(db, campaign_id, owner_required=True)
+                if campaign["archived_at"]:
+                    abort(409)
+                db.execute("""
+                    UPDATE pilot_campaigns SET title=?, message_template=?, audience=? WHERE id=?
+                """, (title, message, audience, campaign_id))
+                remove_pending_outside_audience(db, campaign_id=campaign_id)
+            else:
+                campaign_id = db.execute("""
+                    INSERT INTO pilot_campaigns(mentor_id, title, message_template, audience) VALUES (?, ?, ?, ?) RETURNING id
+                """, (mentor_id, title, message, audience)).fetchone()["id"]
             include_active_portfolio(db, campaign_id, mentor_id)
-        flash("Outreach criado.", "success")
+        flash("Outreach atualizado." if campaign else "Outreach criado.", "success")
         return redirect(url_for("pilot_campaign_detail", campaign_id=campaign_id))
 
     @app.get("/outreaches/<int:campaign_id>")
@@ -229,16 +274,27 @@ def register_pilot_campaigns(app, get_db):
             and all(term in normalize_search(recipient["name"]) for term in terms)
         ]
         selected, total, page, pages = paginate(filtered, request.args.get("page", type=int))
+        week = current_week()
+        start, end = week_bounds(week)
+        other_outreaches = {}
+        for send in db.execute("""
+            SELECT r.assignment_id, c.title FROM pilot_campaign_recipients r
+            JOIN pilot_campaigns c ON c.id=r.campaign_id
+            WHERE c.mentor_id=? AND c.id<>? AND r.status='sent' AND r.sent_at>=? AND r.sent_at<?
+            ORDER BY r.sent_at DESC, c.id DESC
+        """, (campaign["mentor_id"], campaign_id, start, end)):
+            other_outreaches.setdefault(send["assignment_id"], []).append(send["title"])
         rows = []
         for recipient in selected:
             row = dict(recipient)
+            row["other_outreaches"] = other_outreaches.get(row["assignment_id"], [])
             row["message"] = campaign["message_template"].replace("{nome}", first_name(row["name"]))
             row["query"] = urlencode({"phone": row["phone"], "text": row["message"]}, quote_via=quote) if row["phone"] else ""
             rows.append(row)
         return render_template(
             "pilot/campaign_detail.html", campaign=campaign, editable=editable, rows=rows,
             search=search, status=status, page=page, pages=pages, total=total, statuses=SEND_STATUSES,
-            campaign_statuses=CAMPAIGN_STATUSES, audiences=CAMPAIGN_AUDIENCES, outreach_types=OUTREACH_TYPES, week=current_week().isoformat(),
+            campaign_statuses=CAMPAIGN_STATUSES, audiences=CAMPAIGN_AUDIENCES, outreach_types=OUTREACH_TYPES, week=week.isoformat(),
             sent=sum(row["status"] == "sent" for row in recipients), recipient_count=len(recipients),
         )
 
@@ -302,7 +358,7 @@ def register_pilot_campaigns(app, get_db):
             if campaign["archived_at"] or campaign["status"] != "open":
                 abort(409)
             recipient = db.execute("""
-                SELECT r.status FROM pilot_campaign_recipients r
+                SELECT r.status, a.student_id FROM pilot_campaign_recipients r
                 JOIN assignments a ON a.id=r.assignment_id AND a.ended_at IS NULL
                 JOIN pilot_campaigns c ON c.id=r.campaign_id AND c.mentor_id=a.mentor_id
                 JOIN demo_students s ON s.id=a.student_id
@@ -311,6 +367,8 @@ def register_pilot_campaigns(app, get_db):
             """, (campaign_id, assignment_id, campaign["mentor_id"])).fetchone()
             if not recipient:
                 abort(404)
+            if request.form.get('from_student') == '1':
+                destination = url_for('student_details', student_id=recipient['student_id'])
             if status == "sent":
                 week = current_week().isoformat()
                 if request.form.get("week") != week:

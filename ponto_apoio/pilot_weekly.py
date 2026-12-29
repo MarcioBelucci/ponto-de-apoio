@@ -154,7 +154,7 @@ def save_weekly_field(db, assignment_id, week_start, field, value):
     """, (assignment_id, week_start, value))
 
 
-def register_pilot_weekly(app, get_db, list_campaigns):
+def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage):
     @app.get("/acompanhamento")
     def pilot_weekly():
         current = current_week()
@@ -223,6 +223,7 @@ def register_pilot_weekly(app, get_db, list_campaigns):
             page_size=page_size, page_sizes=WEEKLY_PAGE_SIZES,
             notices=list_notices(db, week), kb_links=list_kb_links(db),
             missing_phones=missing_phones, recent_campaigns=list_campaigns(db, selected_mentor, limit=5),
+            weekly_coverage=weekly_campaign_coverage(db, selected_mentor, week) if week == current else None,
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )

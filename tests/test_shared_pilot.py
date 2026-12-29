@@ -1032,6 +1032,52 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b"Ana Exemplo", second.get(next_url).data)
         self.assertIn(b"1 de 1 enviados", supervisor.get(pc_url).data)
 
+    def test_bulk_groups_campaign_edit_and_student_send_follow_transfer(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        owner = {"_csrf": csrf(first.get("/carteira"))}
+        other = {"_csrf": csrf(second.get("/carteira"))}
+        chief = {"_csrf": csrf(supervisor.get("/carteira"))}
+        campaign = first.post("/outreaches/novo", data={
+            **owner, "title": "Orientação PC", "message_template": "Olá, {nome}!", "audience": "pc",
+        }).location
+        self.assertEqual(first.post("/carteira/grupos", data={
+            **owner, "student_ids": [1, 2], "student_group": "pc",
+        }).status_code, 404)
+        self.assertNotIn(b"Ana Exemplo", first.get(campaign).data)
+        self.assertEqual(supervisor.post("/carteira/grupos", data={
+            **chief, "student_ids": [1], "student_group": "pc",
+        }).status_code, 403)
+        self.assertEqual(first.post("/carteira/grupos", data={
+            **owner, "student_ids": [1], "student_group": "pc",
+        }).status_code, 302)
+        self.assertIn(b"Ana Exemplo", first.get(campaign).data)
+        self.assertEqual(second.get(campaign + "/editar").status_code, 404)
+        self.assertEqual(first.post(campaign + "/editar", data={
+            **owner, "title": "Orientação revisada", "message_template": "Bom dia, {nome}!", "audience": "pc",
+        }).location, campaign)
+        self.assertIn(b"Bom dia, Ana!", first.get("/alunos/1").data)
+        delivery = first.post(campaign + "/destinatarios/1", data={
+            **owner, "week": current_week().isoformat(), "outreach_type": "ra", "send_status": "sent",
+            "from_student": "1",
+        })
+        self.assertEqual(delivery.location, "/alunos/1")
+        self.assertIn(b"1 de 1 alunos ativos", first.get("/outreaches").data)
+        next_campaign = second.post("/outreaches/novo", data={
+            **other, "title": "Boas-vindas C&D", "message_template": "Bem-vinda, {nome}!", "audience": "cd",
+        }).location
+        self.assertEqual(first.post("/carteira/grupos", data={
+            **owner, "student_ids": [1], "student_group": "cd",
+        }).status_code, 302)
+        self.assertIn(b"1 de 1 enviados", first.get(campaign).data)
+        self.assertEqual(supervisor.post("/alunos/1/transferir", data={**chief, "mentor": 3}).status_code, 302)
+        self.assertIn(b"Ana Exemplo", second.get(next_campaign).data)
+        self.assertNotIn("Orientação revisada".encode(), second.get("/alunos/1").data)
+        self.assertIn("Orientação revisada".encode(), supervisor.get("/alunos/1").data)
+        self.assertIn("Orientação revisada".encode(), first.get("/alunos/1").data)
+        self.assertNotIn(b"Marcar enviado", first.get("/alunos/1").data)
+        self.assertIn(b"0 de 2 alunos ativos", second.get("/outreaches").data)
+        self.assertIn(b"1 de 2 alunos ativos", supervisor.get("/acompanhamento").data)
+
     def test_campaign_list_combines_title_status_archive_and_pagination(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:

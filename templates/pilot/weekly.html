@@ -277,6 +277,7 @@
     <h3>Outreaches recentes</h3>
     <a href="{{ url_for('pilot_campaigns') }}">Ver todos</a>
   </div>
+  {% if weekly_coverage %}{% include 'weekly_campaign_coverage.html' %}{% endif %}
   {% if recent_campaigns %}
     <div class="pilot-table-scroll">
       <table>

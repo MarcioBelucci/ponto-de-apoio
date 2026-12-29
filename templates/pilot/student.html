@@ -103,6 +103,7 @@
               {% if supervisor %}<th scope="col">Mentor</th>{% endif %}
               <th scope="col">Situação</th>
               <th scope="col">Último envio registrado (Brasília)</th>
+              {% if not supervisor %}<th scope="col">Ações</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -123,6 +124,26 @@
                     —
                   {% endif %}
                 </td>
+                {% if not supervisor %}
+                  <td>
+                    {% if entry.editable and entry.status in ('pending', 'opened') %}
+                      <details><summary>Revisar mensagem</summary><p>{{ entry.message }}</p></details>
+                      {% if entry.query %}
+                        <a class="button small" data-whatsapp-web target="_blank" rel="noopener noreferrer" href="https://web.whatsapp.com/send?{{ entry.query }}">Abrir no WhatsApp Web</a>
+                      {% endif %}
+                      <form method="post" action="{{ url_for('pilot_campaign_send_status', campaign_id=entry.campaign_id, assignment_id=entry.assignment_id) }}">
+                        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                        <input type="hidden" name="week" value="{{ outreach_week }}">
+                        <input type="hidden" name="from_student" value="1">
+                        <label>Tipo de outreach <select name="outreach_type" required>
+                          <option value="">Selecione</option>
+                          {% for code, label in outreach_types.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                        </select></label>
+                        <button type="submit" class="button small" name="send_status" value="sent">Marcar enviado</button>
+                      </form>
+                    {% endif %}
+                  </td>
+                {% endif %}
               </tr>
             {% endfor %}
           </tbody>

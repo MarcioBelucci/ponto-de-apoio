@@ -1,9 +1,9 @@
 {% extends 'pilot/base.html' %}
-{% block title %}Novo outreach{% endblock %}
+{% block title %}{{ 'Editar outreach' if campaign else 'Novo outreach' }}{% endblock %}
 {% block content %}
-  <div class="page-heading"><h1>Novo outreach</h1></div>
+  <div class="page-heading"><h1>{{ self.title() }}</h1></div>
   <section class="panel">
-    <form method="post" action="{{ url_for('pilot_new_campaign') }}">
+    <form method="post" action="{{ url_for('pilot_new_campaign', campaign_id=campaign.id if campaign else None) }}">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <label>Título<input name="title" value="{{ title|default('') }}" maxlength="120" required></label>
       <label>Mensagem-base<textarea name="message_template" rows="6" maxlength="3000" required>{{ message_template|default('') }}</textarea></label>
@@ -17,8 +17,8 @@
       </label>
       <p class="hint" id="pilot-audience-hint">Todos inclui os alunos da sua carteira ativa, inclusive quem está sem grupo.</p>
       <p>Use <code>{nome}</code> para inserir o primeiro nome de cada aluno.</p>
-      <button type="submit" class="button primary">Criar outreach</button>
-      <a class="button" href="{{ url_for('pilot_campaigns') }}">Cancelar</a>
+      <button type="submit" class="button primary">{{ 'Salvar alterações' if campaign else 'Criar outreach' }}</button>
+      <a class="button" href="{{ url_for('pilot_campaign_detail', campaign_id=campaign.id) if campaign else url_for('pilot_campaigns') }}">Cancelar</a>
     </form>
   </section>
 {% endblock %}

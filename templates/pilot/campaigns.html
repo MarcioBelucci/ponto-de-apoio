@@ -8,6 +8,7 @@
       <a class="button primary" href="{{ url_for('pilot_new_campaign') }}">Novo outreach</a>
     {% endif %}
   </div>
+  {% if not archived %}{% include 'weekly_campaign_coverage.html' %}{% endif %}
   <section class="panel" aria-label="Lista de outreaches">
     <nav class="pilot-actions" aria-label="Arquivo de outreaches">
       <a class="button{{ '' if archived else ' primary' }}" href="{{ url_for('pilot_campaigns', q=search or None, status=status or None) }}"{% if not archived %} aria-current="page"{% endif %}>Outreaches</a>

@@ -17,7 +17,7 @@ from ponto_apoio.pilot_board import SCHEMA as BOARD_SCHEMA, register_pilot_board
 from ponto_apoio.pilot_campaigns import SCHEMA as CAMPAIGN_SCHEMA
 from ponto_apoio.pilot_campaigns import (
     SEND_STATUSES, STUDENT_GROUPS, assignment_campaign_history, attach_to_open_campaigns,
-    list_campaigns, register_pilot_campaigns, remove_pending_outside_audience,
+    list_campaigns, register_pilot_campaigns, remove_pending_outside_audience, weekly_campaign_coverage,
 )
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
 from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
@@ -261,8 +261,39 @@ def create_pilot(config=None, email_auth=None):
         ).fetchall() if supervisor else []
         return render_template(
             "pilot/portfolio.html", students=students, mentors=mentors, supervisor=supervisor,
-            history=history, search=search, total=total, page=page, pages=pages,
+            history=history, search=search, total=total, page=page, pages=pages, student_groups=STUDENT_GROUPS,
         )
+
+    @app.post('/carteira/grupos')
+    def pilot_bulk_student_groups():
+        if g.account['role'] != 'mentor':
+            abort(403)
+        group = request.form.get('student_group')
+        if group == 'none':
+            group = ''
+        student_ids = set(request.form.getlist('student_ids', type=int))
+        if group not in STUDENT_GROUPS or not student_ids or len(student_ids) > 100:
+            abort(400)
+        db = get_db()
+        mentor_id = g.account['id']
+        with db.transaction():
+            assignments = db.execute('''
+                SELECT a.id, a.student_id FROM assignments a
+                JOIN demo_students s ON s.id=a.student_id AND s.merged_into IS NULL
+                JOIN accounts m ON m.id=a.mentor_id AND m.enabled=1
+                WHERE a.mentor_id=? AND a.ended_at IS NULL
+            ''', (mentor_id,)).fetchall()
+            selected = [row for row in assignments if row['student_id'] in student_ids]
+            if len(selected) != len(student_ids):
+                abort(404)
+            for row in selected:
+                db.execute('UPDATE demo_students SET student_group=?, group_needs_review=0 WHERE id=?',
+                           (group, row['student_id']))
+                remove_pending_outside_audience(db, assignment_id=row['id'])
+                attach_to_open_campaigns(db, row['id'], mentor_id)
+        flash(f'Grupo atualizado para {len(selected)} aluno(s).', 'success')
+        return redirect(url_for('portfolio', q=request.form.get('q') or None,
+                                page=request.form.get('page', type=int)))
 
     @app.post("/alunos")
     def register_student():
@@ -317,6 +348,7 @@ def create_pilot(config=None, email_auth=None):
             supervisor=supervisor, mentors=mentors, duplicates=duplicates, student_groups=STUDENT_GROUPS,
             weekly_history=assignment_history(db, assignments),
             campaign_history=assignment_campaign_history(db, assignments), send_statuses=SEND_STATUSES,
+            outreach_week=current_week().isoformat(),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
@@ -408,7 +440,7 @@ def create_pilot(config=None, email_auth=None):
         flash("Acesso do mentor desativado.", "success")
         return redirect(url_for("portfolio"))
 
-    register_pilot_weekly(app, get_db, list_campaigns)
+    register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
     register_pilot_drops(app, get_db)
     register_pilot_board(app, get_db, current_week)
     register_pilot_students(app, get_db)

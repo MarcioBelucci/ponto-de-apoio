@@ -19,6 +19,7 @@
             <button class="button primary" type="submit">Recuperar outreach</button>
           </form>
         {% else %}
+          <a class="button" href="{{ url_for('pilot_new_campaign', campaign_id=campaign.id) }}">Editar outreach</a>
           <form method="post" action="{{ url_for('pilot_campaign_status', campaign_id=campaign.id) }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <button class="button" type="submit" name="status" value="{{ 'closed' if editable else 'open' }}">{{ 'Encerrar outreach' if editable else 'Reabrir outreach' }}</button>
@@ -35,7 +36,8 @@
     <h2 id="pilot-campaign-message">Mensagem-base</h2>
     <pre>{{ campaign.message_template }}</pre>
   </section>
-  <section class="panel" aria-labelledby="pilot-campaign-recipients">
+  <p id="pilot-send-feedback" role="status"></p>
+  <section class="panel" id="pilot-recipient-panel" aria-labelledby="pilot-campaign-recipients">
     <h2 id="pilot-campaign-recipients">Destinatários</h2>
     <p>{{ sent }} de {{ recipient_count }} enviados · {{ total }} resultado(s)</p>
     {% if editable %}<p>Revise e envie a mensagem no WhatsApp. Depois, confirme o envio aqui.</p>{% endif %}
@@ -68,6 +70,7 @@
                 {% if row.ended_at %}<br><small>Atribuição encerrada</small>
                 {% elif not row.eligible %}<br><small>Aluno fora do público atual</small>
                 {% elif editable %}<br><small>{{ row.phone or 'Telefone pendente' }}</small>{% endif %}
+                {% if row.other_outreaches %}<br><small>Outros envios nesta semana: {{ row.other_outreaches|join(', ') }}</small>{% endif %}
               </td>
               <td role="cell" class="preview-text">
                 <span class="recipient-label" aria-hidden="true">Prévia</span>
@@ -87,7 +90,7 @@
                     {% if row.query %}
                       <a class="button primary small" data-whatsapp-web target="_blank" rel="noopener noreferrer" href="https://web.whatsapp.com/send?{{ row.query }}">Abrir no WhatsApp Web</a>
                     {% endif %}
-                    <form method="post" action="{{ recipient_action(row) }}">
+                    <form method="post" action="{{ recipient_action(row) }}" data-pilot-recipient-form>
                       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                       <input type="hidden" name="week" value="{{ week }}">
                       <label>Tipo de outreach
@@ -105,7 +108,7 @@
                       {% if row.query and row.status in ('pending', 'opened') %}
                         <a class="button small" href="whatsapp://send?{{ row.query }}">Abrir no WhatsApp Desktop</a>
                       {% endif %}
-                      <form method="post" action="{{ recipient_action(row) }}">
+                      <form method="post" action="{{ recipient_action(row) }}" data-pilot-recipient-form>
                         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                         <button type="submit" name="send_status" value="pending">Pendente</button>
                         <button type="submit" name="send_status" value="opened">Aberto</button>
@@ -133,4 +136,5 @@
     {% endif %}
   </section>
   <script src="{{ url_for('static', filename='recipient-actions.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='pilot-campaign-send.js') }}" defer></script>
 {% endblock %}
