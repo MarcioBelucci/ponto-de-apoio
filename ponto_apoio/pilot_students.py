@@ -53,11 +53,12 @@ def assign_student(db, student_id, mentor_id):
     attach_to_open_campaigns(db, assignment["id"], mentor_id)
 
 
-def insert_student(db, profile, mentor_id):
+def insert_student(db, profile, mentor_id, *, student_group=""):
     student = db.execute("""
-        INSERT INTO demo_students(name, country, phone, email, program, notes)
-        VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-    """, tuple(profile[field] for field in ("name", "country", "phone", "email", "program", "notes"))).fetchone()
+        INSERT INTO demo_students(name, country, phone, email, program, notes, student_group)
+        VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
+    """, (*[profile[field] for field in ("name", "country", "phone", "email", "program", "notes")],
+          student_group)).fetchone()
     assign_student(db, student["id"], mentor_id)
     return student["id"]
 

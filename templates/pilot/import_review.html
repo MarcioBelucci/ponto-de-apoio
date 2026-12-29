@@ -3,8 +3,9 @@
 {% block content %}
   <div class="page-heading"><h1>Revisar importação</h1></div>
   <section class="panel">
+    {% set choose_groups = review.team or review.single %}
     <p>{{ review.plan.planned|length }} aluno(s) novo(s) · {{ review.plan.updates|length }} cadastro(s) para atualizar · {{ review.plan.issues|length }} linha(s) a ignorar</p>
-    {% if review.plan.planned %}
+    {% if review.plan.planned and not choose_groups %}
       <h2>Alunos que serão atribuídos a {{ review.mentor_label }}</h2>
       <ul>{% for student in review.plan.planned[:10] %}<li>{{ student.name }}</li>{% endfor %}</ul>
       {% if review.plan.planned|length > 10 %}<p>Exibindo os primeiros 10 nomes.</p>{% endif %}
@@ -20,9 +21,50 @@
       <ul>{% for line, reason in review.plan.issues[:25] %}<li>Linha {{ line }} · {{ reason }}</li>{% endfor %}</ul>
       {% if review.plan.issues|length > 25 %}<p>O relatório final terá a lista completa.</p>{% endif %}
     {% endif %}
-    <form method="post" action="{{ url_for('pilot_confirm_import') }}">
+    <form method="post" action="{{ url_for('pilot_confirm_import') }}"{% if choose_groups %} id="pilot-import-groups"{% endif %}>
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <input type="hidden" name="revision" value="{{ review.revision }}">
+      {% if choose_groups and review.plan.planned %}
+        <h2>Atribuições e programas</h2>
+        <ul>
+          {% for mentor_id, students in review.plan.planned|groupby('mentor_id') %}
+            <li>{{ review.mentor_labels[mentor_id|string] }} · {{ students|length }} aluno(s)</li>
+          {% endfor %}
+        </ul>
+        <div data-import-bulk hidden><div class="pilot-actions">
+          <label>Programa para os selecionados
+            <select data-import-group>
+              {% for code, label in student_groups.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <button class="button" type="button" data-import-apply>Aplicar programa</button>
+          <span role="status" data-import-feedback></span>
+        </div></div>
+        <div class="pilot-table-scroll">
+          <table>
+            <thead><tr>
+              <th scope="col" data-import-select-cell hidden><input type="checkbox" data-import-select-all aria-label="Selecionar todos os alunos da prévia"></th>
+              <th scope="col">Aluno</th><th scope="col">Mentor</th><th scope="col">País</th><th scope="col">Programa</th>
+            </tr></thead>
+            <tbody>
+              {% for student in review.plan.planned %}
+                <tr>
+                  <td data-import-select-cell hidden><input type="checkbox" data-import-student aria-label="Selecionar {{ student.name }}"></td>
+                  <th scope="row">{{ student.name }}</th>
+                  <td>{{ review.mentor_labels[student.mentor_id|string] }}</td>
+                  <td>{{ student.country or '—' }}</td>
+                  <td><select name="group_{{ student.line }}" aria-label="Programa de {{ student.name }}" data-import-row-group>
+                    {% for code, label in student_groups.items() %}
+                      <option value="{{ code }}"{% if groups.get(student.line, '') == code %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <script src="{{ url_for('static', filename='pilot-import-groups.js') }}" defer></script>
+      {% endif %}
       <button class="button primary" type="submit">Confirmar importação</button>
       <a class="button" href="{{ url_for('pilot_import_students') }}">Cancelar</a>
     </form>

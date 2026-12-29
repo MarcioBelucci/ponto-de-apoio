@@ -818,6 +818,85 @@ class SharedPilotTests(unittest.TestCase):
         replay = supervisor.post("/importar/confirmar", data={"_csrf": token, "revision": revision})
         self.assertEqual(replay.location, "/importar")
 
+    def test_team_import_maps_mentors_and_saves_groups_before_campaign_assignment(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/importar"))
+        campaign = first.post("/outreaches/novo", data={
+            "_csrf": csrf(first.get("/carteira")), "title": "Orientação PC",
+            "message_template": "Olá, {nome}!", "audience": "pc",
+        }).location
+        sheet = (
+            "Nome,Mentor,País,Telefone\nClara Exemplo,Mentor 1,Chile,12025550100\n"
+            "Davi Exemplo,Mentor 1,Brasil,\nElisa Exemplo,Nome na planilha,Peru,\n"
+            "Fábio Exemplo,,Brasil,\nAna Exemplo,Nome na planilha,Brasil,\n"
+        ).encode("utf-8")
+        preview = supervisor.post("/importar", data={
+            "_csrf": token, "import_mode": "team", "file": (io.BytesIO(sheet), "equipe.csv"),
+        })
+        self.assertNotIn(b'name="phone_column"', preview.data)
+        columns = {
+            "_csrf": token, "name_column": 0, "mentor_column": 1, "country_column": 2,
+            "batch_token": re.search(rb'name="batch_token" value="([^"]+)"', preview.data)[1].decode(),
+        }
+        mapping = supervisor.post("/importar/revisar", data=columns)
+        self.assertIn(b'<option value="2" selected>Mentor 1</option>', mapping.data)
+        review = supervisor.post("/importar/revisar", data={
+            **columns, "resolve_mentors": "yes", "mentor_0": 2, "mentor_1": 3,
+        })
+        self.assertIn(b"Programa para os selecionados", review.data)
+        self.assertIn(b"Programa de Clara Exemplo", review.data)
+        self.assertIn(b"Programa de Elisa Exemplo", review.data)
+        self.assertIn(b"Linha 5", review.data)
+        self.assertIn(b"Linha 6", review.data)
+        self.assertNotIn(b"Clara Exemplo", first.get("/carteira").data)
+        revision = re.search(rb'name="revision" value="([^"]+)"', review.data)[1].decode()
+        rejected = supervisor.post("/importar/confirmar", data={
+            "_csrf": token, "revision": revision, "group_2": "inválido",
+        })
+        self.assertEqual(rejected.status_code, 400)
+        self.assertNotIn(b"Clara Exemplo", first.get("/carteira").data)
+        result = supervisor.post("/importar/confirmar", data={
+            "_csrf": token, "revision": revision, "group_2": "pc", "group_3": "cd", "group_4": "cd",
+        }, follow_redirects=True)
+        self.assertIn(b"3 aluno(s) adicionado(s)", result.data)
+        self.assertIn(b"2 linha(s) ignorada(s)", result.data)
+        self.assertIn(b"Elisa Exemplo", second.get("/carteira").data)
+        self.assertNotIn(b"Elisa Exemplo", first.get("/carteira").data)
+        self.assertIn(b"Ana Exemplo", first.get("/carteira").data)
+        self.assertNotIn(b"Ana Exemplo", second.get("/carteira").data)
+        self.assertIn(b"Clara Exemplo", first.get(campaign).data)
+        self.assertNotIn(b"Davi Exemplo", first.get(campaign).data)
+        self.assertIn(b"Chile", first.get("/alunos/3").data)
+        self.assertNotIn(b"12025550100", first.get("/alunos/3").data)
+
+    def test_single_portfolio_import_selects_mentor_and_program(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        token = csrf(supervisor.get("/importar"))
+        sheet = "Nome,País,Telefone\nClara Exemplo,Chile,12025550100\n".encode("utf-8")
+        preview = supervisor.post("/importar", data={
+            "_csrf": token, "import_mode": "single", "file": (io.BytesIO(sheet), "carteira.csv"),
+        })
+        self.assertIn(b'name="mentor"', preview.data)
+        self.assertIn(b'name="country_column"', preview.data)
+        self.assertNotIn(b'name="phone_column"', preview.data)
+        self.assertNotIn(b'name="program_column"', preview.data)
+        review = supervisor.post("/importar/revisar", data={
+            "_csrf": token, "mentor": 3, "name_column": 0, "country_column": 1,
+            "batch_token": re.search(rb'name="batch_token" value="([^"]+)"', preview.data)[1].decode(),
+        })
+        self.assertIn(b"Programa para os selecionados", review.data)
+        self.assertIn(b"Programa de Clara Exemplo", review.data)
+        result = supervisor.post("/importar/confirmar", data={
+            "_csrf": token, "group_2": "cd",
+            "revision": re.search(rb'name="revision" value="([^"]+)"', review.data)[1].decode(),
+        }, follow_redirects=True)
+        self.assertIn(b"1 aluno(s) adicionado(s)", result.data)
+        self.assertNotIn(b"Clara Exemplo", first.get("/carteira").data)
+        student = second.get("/alunos/3").data
+        self.assertIn(b"Chile", student)
+        self.assertIn(b"C&amp;D", student)
+        self.assertNotIn(b"12025550100", student)
+
     def test_excel_import_updates_only_blank_contacts_of_selected_mentor(self):
         supervisor, first, second = (self.enter(email) for email in self.emails)
         token = csrf(supervisor.get("/carteira"))

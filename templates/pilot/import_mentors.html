@@ -1,0 +1,42 @@
+{% extends 'pilot/base.html' %}
+{% block title %}Vincular mentores{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Vincular mentores</h1></div>
+  <section class="panel">
+    <form method="post" action="{{ url_for('pilot_review_import') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="batch_token" value="{{ token }}">
+      <input type="hidden" name="resolve_mentors" value="yes">
+      {% for field, index in indexes.items() %}
+        <input type="hidden" name="{{ field }}_column" value="{{ index }}">
+      {% endfor %}
+      {% if names %}
+        <p>Confira qual mentor do piloto corresponde a cada nome da planilha.</p>
+        <div class="pilot-table-scroll">
+          <table>
+            <thead><tr><th scope="col">Nome na planilha</th><th scope="col">Linhas</th><th scope="col">Mentor no piloto</th></tr></thead>
+            <tbody>
+              {% for entry in names %}
+                <tr>
+                  <th scope="row">{{ entry.name }}</th>
+                  <td>{{ entry.count }}</td>
+                  <td><select name="mentor_{{ loop.index0 }}" aria-label="Mentor no piloto para {{ entry.name }}" required>
+                    <option value="">Selecione um mentor</option>
+                    {% for mentor in mentors %}
+                      <option value="{{ mentor.id }}"{% if mentor.id == entry.suggested %} selected{% endif %}>{{ mentor.name }}</option>
+                    {% endfor %}
+                    <option value="skip">Ignorar estas linhas</option>
+                  </select></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p>Nenhum nome de mentor encontrado na coluna selecionada.</p>
+      {% endif %}
+      <button class="button primary" type="submit">Revisar importação</button>
+      <a class="button" href="{{ url_for('pilot_import_students') }}">Escolher outra planilha</a>
+    </form>
+  </section>
+{% endblock %}
