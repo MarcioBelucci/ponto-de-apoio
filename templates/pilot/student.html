@@ -8,14 +8,18 @@
       <h1>{{ assignments[0].student }}</h1>
       {% if supervisor or not assignments[0].ended_at %}{{ student_badges(assignments[0]) }}{% endif %}
     </div>
-    <a class="button" href="{{ url_for('portfolio', view='history' if request.args.get('view') == 'history' else None,
-                                     q=request.args.get('q') or None, page=(request.args.get('page') | int) or None) }}">Voltar à carteira</a>
+    {% if weekly_return %}
+      <a class="button" href="{{ weekly_return }}">{{ 'Voltar ao resumo semanal' if supervisor else 'Voltar ao acompanhamento' }}</a>
+    {% else %}
+      <a class="button" href="{{ url_for('portfolio', view='history' if request.args.get('view') == 'history' else None,
+                                       q=request.args.get('q') or None, page=(request.args.get('page') | int) or None) }}">Voltar à carteira</a>
+    {% endif %}
   </div>
   {% set student = assignments[0] %}
   {% if supervisor and not student.merged_into %}
     <section class="panel" aria-labelledby="edit-student-title">
       <h2 id="edit-student-title">Cadastro do aluno</h2>
-      <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id) }}">
+      <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id, from_weekly=weekly_return) }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         {{ profile_fields(student) }}
         <button class="button primary" type="submit">Salvar cadastro</button>
@@ -31,7 +35,7 @@
       {% if not student.merged_into %}
         <details class="add"{% if request.args.get('editar') == '1' %} open{% endif %}>
           <summary class="button">Editar dados do aluno</summary>
-          <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id) }}">
+          <form method="post" action="{{ url_for('pilot_edit_student', student_id=student_id, from_weekly=weekly_return) }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <input type="hidden" name="assignment_id" value="{{ student.id }}">
             {{ profile_fields(student) }}
@@ -42,7 +46,7 @@
     </section>
     <section class="panel" aria-labelledby="identification-title">
       <h2 id="identification-title">Identificação do aluno</h2>
-      <form method="post" action="{{ url_for('update_student_identification', student_id=student_id) }}">
+      <form method="post" action="{{ url_for('update_student_identification', student_id=student_id, from_weekly=weekly_return) }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="assignment_id" value="{{ student.id }}">
         {% if student.group_needs_review %}<p class="hint">O cadastro anterior tinha os dois grupos marcados. Confirme o grupo correto.</p>{% endif %}

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
 
@@ -85,6 +86,19 @@ def requested_week(current):
         return min(monday(date.fromisoformat(request.args.get("week", ""))), current)
     except ValueError:
         return current
+
+
+def weekly_return_url():
+    """Restrict the student return link to the weekly view in this app."""
+    target = request.args.get("from_weekly", "")
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        return None
+    weekly_path = url_for("pilot_weekly")
+    if parsed.scheme or parsed.netloc or parsed.path != weekly_path:
+        return None
+    return f"{weekly_path}?{parsed.query}" if parsed.query else weekly_path
 
 
 def mentor_goals(db, mentor_id, week):
@@ -204,6 +218,7 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
             report.append(dict(mentor=mentor, goals=goals, followups=followups, interactions=interactions))
         team_interactions = significant_interactions(team_assignments)
         selected_interactions = significant_interactions(mentor_assignments[selected_mentor]) if selected_mentor is not None else team_interactions
+        selected_report = next((row for row in report if row["mentor"]["id"] == selected_mentor), None)
         totals = [
             dict(day=day, label=label, completed=sum(r["goals"][index]["completed"] for r in report),
                  target=sum(r["goals"][index]["target"] for r in report),
@@ -215,7 +230,7 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
         goals, students, total, page, pages = [], [], 0, 1, 1
         student_count = 0
         if selected_mentor is not None:
-            goals = next((row["goals"] for row in report if row["mentor"]["id"] == selected_mentor), [])
+            goals = selected_report["goals"] if selected_report else []
             if not goals:
                 goals, _ = mentor_goals(db, selected_mentor, week)
             terms = normalize_search(search).split()
@@ -236,12 +251,16 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
 
         return render_template(
             "pilot/weekly.html", week=week, current=current,
+            weekly_return=url_for("pilot_weekly", week=week.isoformat(), mentor=selected_mentor if supervisor else None,
+                                  q=search or None, page=page, page_size=page_size, **filters),
             previous_week=week - timedelta(weeks=1) if week.toordinal() > 7 else None,
             next_week=week + timedelta(weeks=1) if week < current else None,
             supervisor=supervisor, selected_mentor=selected_mentor if supervisor else None,
             show_students=selected_mentor is not None, search=search, filter_options=FILTER_OPTIONS, field_tones=FIELD_TONES,
             filters=filters, mentors=view_mentors, goals=goals, report=report, totals=totals,
             team_followups=sum(row["followups"] for row in report),
+            selection_name=next((mentor["name"] for mentor in view_mentors if mentor["id"] == selected_mentor), None),
+            selection_followups=selected_report["followups"] if selected_report else 0,
             team_interactions=team_interactions, selected_interactions=selected_interactions,
             students=students, student_count=student_count, total=total, page=page, pages=pages,
             page_size=page_size, page_sizes=WEEKLY_PAGE_SIZES,

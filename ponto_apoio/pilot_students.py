@@ -4,6 +4,7 @@ from flask import abort, flash, g, redirect, request, url_for
 
 from ponto_apoio.pilot_campaigns import attach_to_open_campaigns
 from ponto_apoio.pilot_db import utc_timestamp
+from ponto_apoio.pilot_weekly import weekly_return_url
 from ponto_apoio.services.students import clean_phone, valid_student_email
 
 
@@ -99,7 +100,8 @@ def register_pilot_students(app, get_db):
     @app.post("/alunos/<int:student_id>/editar")
     def pilot_edit_student(student_id):
         db = get_db()
-        destination = url_for("student_details", student_id=student_id)
+        weekly_return = weekly_return_url()
+        destination = url_for("student_details", student_id=student_id, from_weekly=weekly_return)
         supervisor = g.account["role"] == "supervisor"
         with db.transaction():
             if not supervisor:
@@ -116,7 +118,7 @@ def register_pilot_students(app, get_db):
             except ValueError as error:
                 flash(str(error), "error")
                 if not supervisor:
-                    destination = url_for("student_details", student_id=student_id, editar=1)
+                    destination = url_for("student_details", student_id=student_id, editar=1, from_weekly=weekly_return)
                 return redirect(destination)
             changed = db.execute("""
                 UPDATE demo_students SET name=?, country=?, phone=?, email=?, program=?, notes=?

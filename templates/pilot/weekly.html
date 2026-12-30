@@ -1,7 +1,7 @@
 {% extends 'pilot/base.html' %}
 {% from 'pilot/student_badges.html' import student_badges %}
 {% block title %}{{ 'Resumo semanal' if supervisor else 'Acompanhamento semanal' }}{% endblock %}
-{% block body_attributes %} class="pilot-weekly-page"{% endblock %}
+{% block body_class %} pilot-weekly-page{% endblock %}
 {% block content %}
 {% macro week_url(date, page_number=None) -%}
   {{ url_for('pilot_weekly', week=date.isoformat(), mentor=selected_mentor, q=search or None,
@@ -24,14 +24,13 @@
     <ul data-goal-students="{{ goal.day }}"{% if not goal.students %} hidden{% endif %}>
       {% for student in goal.students %}
         <li>
-          <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.name }}</a>{% if show_mentor %} <small>· {{ student.mentor }}</small>{% endif %}{% if student.ended_at %} <small>· Atribuição encerrada</small>{% endif %}
+          <a href="{{ url_for('student_details', student_id=student.student_id, from_weekly=weekly_return) }}">{{ student.name }}</a>{% if show_mentor %} <small>· {{ student.mentor }}</small>{% endif %}{% if student.ended_at %} <small>· Atribuição encerrada</small>{% endif %}
         </li>
       {% endfor %}
     </ul>
     <p data-goal-empty="{{ goal.day }}"{% if goal.students %} hidden{% endif %}>Nenhum aluno registrado.</p>
   </details>
 {% endmacro %}
-{% if not supervisor %}<div class="pilot-weekly-top">{% endif %}
 <div class="page-heading">
   <div>
     <h1>{{ 'Resumo semanal' if supervisor else 'Acompanhamento' }}</h1>
@@ -40,6 +39,22 @@
       {% if not supervisor %} · <strong class="pilot-weekly-count">{{ student_count }} {{ 'aluno' if student_count == 1 else 'alunos' }}</strong>{% endif %}
     </p>
   </div>
+  <div class="pilot-weekly-context">
+    {% if supervisor %}
+  <form class="pilot-weekly-scope" method="get" action="{{ url_for('pilot_weekly') }}">
+    <input type="hidden" name="week" value="{{ week.isoformat() }}">
+    <input type="hidden" name="page_size" value="{{ page_size }}">
+    <label>Ver acompanhamento por mentor
+      <select name="mentor" data-mentor-picker>
+        <option value="">Equipe inteira</option>
+        {% for mentor in mentors %}
+          <option value="{{ mentor.id }}"{% if selected_mentor == mentor.id %} selected{% endif %}>{{ mentor.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button class="button small" type="submit">Aplicar</button></noscript>
+  </form>
+    {% endif %}
   <nav aria-label="Semanas">
     {% if previous_week %}<a class="button small" href="{{ week_url(previous_week) }}">Semana anterior</a>{% endif %}
     {% if next_week %}
@@ -47,6 +62,7 @@
       <a class="button small" href="{{ week_url(current) }}">Semana atual</a>
     {% endif %}
   </nav>
+  </div>
 </div>
 
 {% if supervisor %}
@@ -54,6 +70,31 @@
   {{ goal.completed }}/{{ goal.target }}
   {% if goal.target %}<small>({{ (100 * goal.completed / goal.target)|round|int }}%)</small>{% endif %}
 {%- endmacro %}
+<section class="panel pilot-report-summary" aria-labelledby="pilot-report-summary">
+  <h2 id="pilot-report-summary">{{ selection_name or 'Equipe inteira' }}</h2>
+  <dl class="pilot-report-metrics">
+    <div><dt>Interações significativas</dt><dd>{{ selected_interactions.reached }} <small>de {{ selected_interactions.total }} alunos</small></dd></div>
+    <div><dt>Follow-ups registrados</dt><dd>{{ selection_followups if selected_mentor is not none else team_followups }}</dd></div>
+    <div><dt>Meta de personalizados</dt><dd>{{ goal_progress((goals if selected_mentor is not none else totals)[0]) }}</dd></div>
+  </dl>
+</section>
+<section class="panel" aria-labelledby="significant-by-country">
+  <h2 id="significant-by-country">Interações significativas por país</h2>
+  <p>{{ 'Mentor selecionado' if selected_mentor is not none else 'Equipe inteira' }} · {{ selected_interactions.reached }} de {{ selected_interactions.total }} alunos</p>
+  <p>Conta uma vez por semana cada aluno com resposta Significativa Moderada ou Significativa de Impacto. O total inclui os alunos que estiveram na carteira durante a semana.</p>
+  {% if selected_interactions.countries %}
+    <div class="pilot-table-scroll">
+      <table>
+        <thead><tr><th scope="col">País</th><th scope="col">Significativas / alunos</th></tr></thead>
+        <tbody>
+          {% for country, (reached, total) in selected_interactions.countries %}
+            <tr><th scope="row">{{ country }}</th><td>{{ reached }}/{{ total }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
 <section class="panel" aria-labelledby="team-report">
   <h2 id="team-report">Metas e follow-ups da equipe</h2>
   <p><a href="{{ url_for('pilot_drops', week=week.isoformat(), mentor=selected_mentor) }}">Ver desistências da semana</a></p>
@@ -87,76 +128,12 @@
       </tfoot>
     </table>
   </div>
-  <form method="get" action="{{ url_for('pilot_weekly') }}">
-    <input type="hidden" name="week" value="{{ week.isoformat() }}">
-    <input type="hidden" name="page_size" value="{{ page_size }}">
-    <label>Ver acompanhamento por mentor
-      <select name="mentor" data-mentor-picker>
-        <option value="">Equipe inteira</option>
-        {% for mentor in mentors %}
-          <option value="{{ mentor.id }}"{% if selected_mentor == mentor.id %} selected{% endif %}>{{ mentor.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
-  </form>
-</section>
-<section class="panel" aria-labelledby="significant-by-country">
-  <h2 id="significant-by-country">Interações significativas por país</h2>
-  <p>{{ 'Mentor selecionado' if selected_mentor is not none else 'Equipe inteira' }} · {{ selected_interactions.reached }} de {{ selected_interactions.total }} alunos</p>
-  <p>Conta uma vez por semana cada aluno com resposta Significativa Moderada ou Significativa de Impacto. O total inclui os alunos que estiveram na carteira durante a semana.</p>
-  {% if selected_interactions.countries %}
-    <div class="pilot-table-scroll">
-      <table>
-        <thead><tr><th scope="col">País</th><th scope="col">Significativas / alunos</th></tr></thead>
-        <tbody>
-          {% for country, (reached, total) in selected_interactions.countries %}
-            <tr><th scope="row">{{ country }}</th><td>{{ reached }}/{{ total }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
 </section>
 {% endif %}
-
-{% if show_students %}
-<section class="panel pilot-weekly-goals" aria-labelledby="pilot-goals"
-  {% if not supervisor and week == current %}data-goal-progress="{{ url_for('pilot_goal_progress', week=week.isoformat()) }}"{% endif %}>
-  <h2 id="pilot-goals">Metas da semana</h2>
-  <div class="pilot-goal-grid">
-    {% for goal in goals %}
-      <article class="pilot-goal">
-        <strong>{{ goal.label }}</strong>
-        <span data-goal-count="{{ goal.day }}">{{ goal.completed }}/{{ goal.target }}</span>
-        <progress data-goal-bar="{{ goal.day }}" aria-label="{{ goal.label }}" max="{{ goal.target or 1 }}" value="{{ goal.completed }}"></progress>
-        {{ goal_students(goal) }}
-      </article>
-    {% endfor %}
-  </div>
-  {% if supervisor and week == current and mentors|selectattr('enabled')|selectattr('id', 'equalto', selected_mentor)|list %}
-    <details class="pilot-edit-goals">
-      <summary>Editar metas</summary>
-      <p>Os valores valem para esta semana e as seguintes.</p>
-      <form method="post" action="{{ url_for('pilot_update_goals', mentor_id=selected_mentor) }}">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <input type="hidden" name="week" value="{{ week.isoformat() }}">
-        <div class="pilot-goal-grid">
-          {% for goal in goals %}
-            <label>{{ goal.label }}<input type="number" name="target_{{ goal.day }}" min="{{ goal.completed }}" max="10000" value="{{ goal.target }}" required></label>
-          {% endfor %}
-        </div>
-        <button class="button primary" type="submit">Salvar metas</button>
-      </form>
-    </details>
-  {% endif %}
-</section>
-{% endif %}
-
-{% if not supervisor %}</div>{% endif %}
 
 {% if show_students %}
 <section class="panel pilot-weekly-workspace" aria-labelledby="pilot-weekly-list">
-  <h2 id="pilot-weekly-list" class="sr-only">Acompanhamento por aluno</h2>
+  <h2 id="pilot-weekly-list">Acompanhamento por aluno</h2>
   <div class="pilot-weekly-controls">
     <form method="get" action="{{ url_for('pilot_weekly') }}">
       <input type="hidden" name="week" value="{{ week.isoformat() }}">
@@ -189,6 +166,13 @@
                  q=search or None, page_size=page_size, documentation_pending=pending, **query) }}">{{ label }}</a>
       {% endfor %}
     </div>
+    {% if filters %}
+      <ul class="pilot-active-filters" aria-label="Filtros ativos">
+        {% for name, value in filters.items() %}
+          <li>{{ filter_options[name][0] }} · {{ filter_options[name][2][value] }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
   </div>
   {% if students %}
     {% set short_labels = {
@@ -196,7 +180,8 @@
       'response_status': {'impactful': 'Impacto', 'moderate': 'Moderada'},
       'follow_up_day': {0: 'Personalizado', 2: 'Convite', 3: 'Parabéns'}
     } %}
-    <div class="pilot-weekly-viewport" tabindex="0" role="region" aria-label="Tabela de acompanhamento com rolagem">
+    <p class="pilot-weekly-scroll-hint hint" id="pilot-weekly-scroll-hint">Deslize a tabela para ver as outras colunas.</p>
+    <div class="pilot-weekly-viewport" tabindex="0" role="region" aria-label="Tabela de acompanhamento com rolagem" aria-describedby="pilot-weekly-scroll-hint">
       <table class="pilot-weekly-table">
         <colgroup>
           <col class="pilot-weekly-name-col">
@@ -213,7 +198,7 @@
             {% set editable = not supervisor and week == current and not student.ended_at %}
             <tr>
               <th scope="row">
-                <a href="{{ url_for('student_details', student_id=student.student_id) }}">{{ student.full_name }}</a>
+                <a href="{{ url_for('student_details', student_id=student.student_id, from_weekly=weekly_return) }}">{{ student.full_name }}</a>
                 {% if supervisor or not student.ended_at %}{{ student_badges(student) }}{% endif %}
                 {% if student.ended_at %}<small>Histórico em leitura</small>{% endif %}
               </th>
@@ -288,6 +273,39 @@
       </nav>
     {% endif %}
   </div>
+</section>
+{% endif %}
+
+{% if show_students %}
+<section class="panel pilot-weekly-goals" aria-labelledby="pilot-goals"
+  {% if not supervisor and week == current %}data-goal-progress="{{ url_for('pilot_goal_progress', week=week.isoformat()) }}" data-weekly-return="{{ weekly_return }}"{% endif %}>
+  <h2 id="pilot-goals">Metas da semana</h2>
+  <div class="pilot-goal-grid">
+    {% for goal in goals %}
+      <article class="pilot-goal">
+        <strong>{{ goal.label }}</strong>
+        <span data-goal-count="{{ goal.day }}">{{ goal.completed }}/{{ goal.target }}</span>
+        <progress data-goal-bar="{{ goal.day }}" aria-label="{{ goal.label }}" max="{{ goal.target or 1 }}" value="{{ goal.completed }}"></progress>
+        {{ goal_students(goal) }}
+      </article>
+    {% endfor %}
+  </div>
+  {% if supervisor and week == current and mentors|selectattr('enabled')|selectattr('id', 'equalto', selected_mentor)|list %}
+    <details class="pilot-edit-goals">
+      <summary>Editar metas</summary>
+      <p>Os valores valem para esta semana e as seguintes.</p>
+      <form method="post" action="{{ url_for('pilot_update_goals', mentor_id=selected_mentor) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="week" value="{{ week.isoformat() }}">
+        <div class="pilot-goal-grid">
+          {% for goal in goals %}
+            <label>{{ goal.label }}<input type="number" name="target_{{ goal.day }}" min="{{ goal.completed }}" max="10000" value="{{ goal.target }}" required></label>
+          {% endfor %}
+        </div>
+        <button class="button primary" type="submit">Salvar metas</button>
+      </form>
+    </details>
+  {% endif %}
 </section>
 {% endif %}
 

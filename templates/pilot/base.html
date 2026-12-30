@@ -7,15 +7,16 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pilot-weekly.css') }}">
 </head>
-<body{% block body_attributes %}{% endblock %}>
+<body class="pilot-page{% block body_class %}{% endblock %}">
   <header class="site-header">
     <a class="brand" href="{{ url_for('pilot_weekly') }}">Ponto de Apoio <span>Piloto</span></a>
     {% if g.account %}
+      {% set endpoint = request.endpoint or '' %}
       <nav aria-label="Navegação do piloto">
-        <a href="{{ url_for('portfolio') }}">Carteira</a>
-        <a href="{{ url_for('pilot_weekly') }}"{% if request.endpoint == 'pilot_weekly' %} aria-current="page"{% endif %}>{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
-        <a href="{{ url_for('pilot_campaigns') }}">Outreaches</a>
-        <a href="{{ url_for('pilot_drops') }}">Drops</a>
+        <a href="{{ url_for('portfolio') }}"{% if endpoint in ('portfolio', 'student_details') or endpoint.startswith('pilot_import') or endpoint in ('pilot_review_import', 'pilot_confirm_import') %} aria-current="page"{% endif %}>Carteira</a>
+        <a href="{{ url_for('pilot_weekly') }}"{% if endpoint == 'pilot_weekly' %} aria-current="page"{% endif %}>{{ 'Resumo semanal' if g.account.role == 'supervisor' else 'Acompanhamento' }}</a>
+        <a href="{{ url_for('pilot_campaigns') }}"{% if endpoint.startswith('pilot_campaign') or endpoint == 'pilot_new_campaign' %} aria-current="page"{% endif %}>Outreaches</a>
+        <a href="{{ url_for('pilot_drops') }}"{% if endpoint == 'pilot_drops' %} aria-current="page"{% endif %}>Drops</a>
       </nav>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

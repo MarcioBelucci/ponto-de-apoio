@@ -1,6 +1,7 @@
 from contextlib import closing
 from datetime import timedelta
 import io
+from html import unescape
 import json
 import sqlite3
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from openpyxl import Workbook
 
@@ -83,6 +85,18 @@ class SharedPilotTests(unittest.TestCase):
                 self.assertIn(b'<h1>Carteira de alunos</h1>', client.get("/carteira").data)
                 self.assertEqual(client.get("/?view=history&q=exemplo&page=2").location,
                                  "/carteira?view=history&q=exemplo&page=2")
+
+    def test_student_return_preserves_weekly_filters_and_rejects_external_urls(self):
+        mentor = self.enter(self.emails[1])
+        view = f"/acompanhamento?week={current_week().isoformat()}&q=Ana&page=1&page_size=50&response=none"
+        overview = mentor.get(view).get_data(as_text=True)
+        query = urlencode({"from_weekly": view})
+        link = unescape(re.search(r'href="(/alunos/1\?[^"]+)">Ana Exemplo', overview)[1])
+        self.assertEqual(parse_qs(urlsplit(link).query)["from_weekly"], [view])
+        detail = mentor.get("/alunos/1?" + query).get_data(as_text=True)
+        self.assertIn('href="' + view.replace("&", "&amp;") + '">Voltar ao acompanhamento', detail)
+        invalid = mentor.get("/alunos/1?" + urlencode({"from_weekly": "//example.org/acompanhamento"}))
+        self.assertIn("Voltar à carteira", invalid.get_data(as_text=True))
 
     def test_transfer_preserves_read_only_history_and_separates_mentor_views(self):
         supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
@@ -372,7 +386,8 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn("Ana Exemplo", results)
         self.assertNotIn("Bruno Exemplo", results)
         empty = mentor_one.get("/acompanhamento?documentation_pending=doc_initial").get_data(as_text=True)
-        goals, results = empty.split('aria-labelledby="pilot-weekly-list">', 1)
+        results = empty.split('aria-labelledby="pilot-weekly-list">', 1)[1].split("</section>", 1)[0]
+        goals = empty.split('aria-labelledby="pilot-goals"', 1)[1].split("</section>", 1)[0]
         self.assertIn("Ana Exemplo", goals)
         self.assertNotIn("Ana Exemplo", results)
         self.assertIn("Nenhum aluno corresponde", results)
@@ -501,12 +516,12 @@ class SharedPilotTests(unittest.TestCase):
 
         dashboard = first.get("/acompanhamento?q=sem+resultado").get_data(as_text=True)
         goals = re.search(r'<ul data-goal-students="2">(.*?)</ul>', dashboard, re.S)[1]
-        self.assertIn('href="/alunos/1">Ana Exemplo', goals)
+        self.assertRegex(goals, r'href="/alunos/1\?from_weekly=[^"]+">Ana Exemplo')
         self.assertIn("Atribuição encerrada", goals)
         self.assertNotIn("Bruno Exemplo", goals)
         team = supervisor.get("/acompanhamento").get_data(as_text=True)
         invitations = re.search(r'<ul data-goal-students="2">(.*?)</ul>', team, re.S)[1]
-        self.assertEqual(invitations.count('href="/alunos/1">Ana Exemplo'), 2)
+        self.assertEqual(len(re.findall(r'href="/alunos/1\?from_weekly=[^"]+">Ana Exemplo', invitations)), 2)
         self.assertIn("Mentor 1", invitations)
         self.assertIn("Mentor 2", invitations)
         selected = supervisor.get("/acompanhamento?mentor=3&q=sem+resultado").get_data(as_text=True)

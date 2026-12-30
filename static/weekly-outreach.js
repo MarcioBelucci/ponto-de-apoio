@@ -14,6 +14,7 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
         const value = control[property];
         saving = true;
         control.setAttribute('aria-busy', 'true');
+        status.dataset.saveState = 'saving';
         status.textContent = 'Salvando…';
 
         try {
@@ -25,6 +26,7 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
             const result = await response.json();
             if (response.ok) {
                 savedValue = value;
+                status.dataset.saveState = 'saved';
                 status.textContent = result.message;
                 form.dispatchEvent(new CustomEvent('ponto:autosave', {bubbles: true}));
             } else {
@@ -44,6 +46,7 @@ for (const form of document.querySelectorAll('[data-autosave]')) {
             if (control[property] === value) {
                 control[property] = savedValue;
             }
+            status.dataset.saveState = 'error';
             status.textContent = message;
         }
     });

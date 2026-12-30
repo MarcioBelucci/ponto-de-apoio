@@ -29,6 +29,7 @@ from ponto_apoio.pilot_students import (
 from ponto_apoio.pilot_weekly import SCHEMA as WEEKLY_SCHEMA
 from ponto_apoio.pilot_weekly import (
     FOLLOW_UP_TYPES, OUTREACH_TYPES, RESPONSE_STATUSES, assignment_history, current_week, register_pilot_weekly,
+    weekly_return_url,
 )
 from ponto_apoio.services.students import normalize_search
 from ponto_apoio.services.weekly_outreach import DOCUMENTATION_FIELDS
@@ -350,6 +351,7 @@ def create_pilot(config=None, email_auth=None):
             weekly_history=assignment_history(db, assignments),
             campaign_history=assignment_campaign_history(db, assignments), send_statuses=SEND_STATUSES,
             outreach_week=current_week().isoformat(),
+            weekly_return=weekly_return_url(),
             outreach_types=OUTREACH_TYPES, response_statuses=RESPONSE_STATUSES,
             follow_up_types=FOLLOW_UP_TYPES, documentation_fields=DOCUMENTATION_FIELDS,
         )
@@ -357,12 +359,13 @@ def create_pilot(config=None, email_auth=None):
     @app.post("/alunos/<int:student_id>/identificacao")
     def update_student_identification(student_id):
         db = get_db()
+        destination = url_for("student_details", student_id=student_id, from_weekly=weekly_return_url())
         with db.transaction():
             if g.account["role"] == "supervisor":
                 country = " ".join(request.form.get("country", "").split())
                 if len(country) > 80:
                     flash("Informe um país com até 80 caracteres.", "error")
-                    return redirect(url_for("student_details", student_id=student_id))
+                    return redirect(destination)
                 changed = db.execute(
                     "UPDATE demo_students SET country=? WHERE id=? AND merged_into IS NULL", (country, student_id),
                 ).rowcount
@@ -385,7 +388,7 @@ def create_pilot(config=None, email_auth=None):
             if not changed:
                 abort(404)
         flash("Identificação do aluno atualizada.", "success")
-        return redirect(url_for("student_details", student_id=student_id))
+        return redirect(destination)
 
     @app.post("/alunos/<int:student_id>/transferir")
     def transfer(student_id):

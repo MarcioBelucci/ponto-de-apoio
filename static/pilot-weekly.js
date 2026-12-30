@@ -31,7 +31,9 @@ if (progressPanel) {
                 const students = goal.students.map(student => {
                     const item = document.createElement('li');
                     const link = document.createElement('a');
-                    link.href = student.url;
+                    const destination = new URL(student.url, window.location.origin);
+                    destination.searchParams.set('from_weekly', progressPanel.dataset.weeklyReturn);
+                    link.href = destination.href;
                     link.textContent = student.name;
                     item.append(link);
                     if (student.ended_at) {
