@@ -4,7 +4,7 @@
 {% block title %}Carteira de alunos{% endblock %}
 {% block content %}
   <div class="page-heading">
-    <div><h1>Carteira de alunos</h1><p>{{ g.account.name }} · Dados fictícios</p></div>
+    <div><h1>Carteira de alunos</h1><p>{{ g.account.name }}</p></div>
     {% if supervisor %}<a class="button" href="{{ url_for('pilot_import_students') }}">Importar planilha</a>{% endif %}
   </div>
   <section class="panel" aria-labelledby="students-title">
@@ -75,7 +75,7 @@
   </section>
   {% if supervisor %}
     <section class="panel" aria-labelledby="register-student-title">
-      <h2 id="register-student-title">Cadastrar aluno fictício</h2>
+      <h2 id="register-student-title">Cadastrar aluno</h2>
       {% set active_mentors = mentors|selectattr('enabled')|list %}
       {% if active_mentors %}
         <form method="post" action="{{ url_for('register_student') }}">

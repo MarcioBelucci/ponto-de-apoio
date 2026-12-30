@@ -51,7 +51,7 @@
     <section class="panel narrow">
       <form method="post" enctype="multipart/form-data" action="{{ url_for('pilot_import_students') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <label>Planilha de alunos fictícios<input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <label>Planilha de alunos<input type="file" name="file" accept=".xlsx,.csv" required></label>
         <label>Tipo de importação
           <select name="import_mode">
             <option value="team">Equipe · mentor em cada linha</option>

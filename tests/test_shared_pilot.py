@@ -213,8 +213,8 @@ class SharedPilotTests(unittest.TestCase):
     def test_manual_registration_shows_in_weekly_and_preserves_history_on_transfer(self):
         supervisor, old_mentor, new_mentor = (self.enter(email) for email in self.emails)
         overview = supervisor.get("/carteira")
-        self.assertIn(b"Cadastrar aluno fict", overview.data)
-        self.assertNotIn(b"Cadastrar aluno fict", old_mentor.get("/carteira").data)
+        self.assertIn(b'id="register-student-title">Cadastrar aluno</h2>', overview.data)
+        self.assertNotIn(b'id="register-student-title"', old_mentor.get("/carteira").data)
 
         created = supervisor.post("/alunos", data={
             "_csrf": csrf(overview), "name": "  Clara   Exemplo  ", "mentor": 2,
