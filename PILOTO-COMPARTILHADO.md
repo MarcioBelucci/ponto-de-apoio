@@ -1,6 +1,8 @@
 # Piloto compartilhado do Ponto de Apoio
 
-O piloto usa Flask e uma base própria em `data/shared-pilot.sqlite3`. A primeira inicialização cadastra uma supervisora, dois mentores e dois alunos fictícios, um para cada mentor. O aplicativo portátil e seu banco continuam independentes.
+Este manual cobre configuração, testes e publicação da branch `piloto-render`. Os fluxos de uso estão no [README](README.md#piloto-compartilhado).
+
+O piloto usa Flask. Em execução local, a base padrão é `data/shared-pilot.sqlite3`. No Render, usa PostgreSQL no esquema `ponto_apoio_pilot`. Ao inicializar uma base vazia, cria uma supervisora, dois mentores e dois alunos de exemplo, um para cada mentor. O ambiente hospedado pode ter cadastros diferentes à medida que a equipe usa o sistema.
 
 ## Configurar o login por e-mail
 
@@ -14,27 +16,37 @@ O piloto usa Flask e uma base própria em `data/shared-pilot.sqlite3`. A primeir
 | `PILOT_SUPABASE_URL` | URL HTTPS do projeto Supabase |
 | `PILOT_SUPABASE_KEY` | Chave publicável do projeto |
 | `PILOT_SECRET_KEY` | Chave aleatória e persistente para assinar as sessões |
-| `PILOT_SUPERVISOR_EMAIL` | E-mail da supervisora |
-| `PILOT_MENTOR_ONE_EMAIL` | E-mail do primeiro mentor |
-| `PILOT_MENTOR_TWO_EMAIL` | E-mail do segundo mentor |
+| `PILOT_SUPERVISOR_EMAIL` | E-mail da supervisora inicial |
+| `PILOT_MENTOR_ONE_EMAIL` | E-mail do primeiro mentor inicial |
+| `PILOT_MENTOR_TWO_EMAIL` | E-mail do segundo mentor inicial |
+| `PILOT_DATABASE_URL` | Conexão PostgreSQL, obrigatória no Render |
+| `PILOT_DATABASE` | Caminho opcional para o SQLite local |
 
-No painel do Supabase, clique em Connect e copie a Project URL e a Publishable key. Substitua os dois valores de exemplo abaixo e execute o bloco inteiro na mesma janela:
+Os três e-mails iniciais devem ser distintos. Em uma base já inicializada, a autorização e o perfil vêm da tabela `accounts` do piloto. As alterações nas variáveis de e-mail inicial valem para a criação de uma base vazia.
 
+## Rodar localmente
+
+Na pasta do projeto, crie o ambiente virtual e instale as dependências:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Configure as variáveis na mesma janela do PowerShell e substitua os valores de exemplo pelos dados do seu ambiente de teste:
+
+```powershell
 $env:PILOT_SUPABASE_URL = 'https://SEU-PROJETO.supabase.co'
 $env:PILOT_SUPABASE_KEY = 'sb_publishable_SUA_CHAVE'
 $env:PILOT_SECRET_KEY = & .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
-
-.\.venv\Scripts\python.exe -m flask --app ponto_apoio.pilot:create_pilot run --port 5001
-
-## Rodar e testar
-
-Para um teste local no Windows, execute no PowerShell:
-
-```powershell
+$env:PILOT_SUPERVISOR_EMAIL = 'supervisora@example.org'
+$env:PILOT_MENTOR_ONE_EMAIL = 'mentor1@example.org'
+$env:PILOT_MENTOR_TWO_EMAIL = 'mentor2@example.org'
+$env:PILOT_DATABASE_URL = ''
 .\.venv\Scripts\python.exe -m flask --app ponto_apoio.pilot:create_pilot run --port 5001
 ```
 
-Abra [http://localhost:5001](http://localhost:5001) em um navegador que aceite cookies seguros em localhost. Use HTTPS e um servidor WSGI de produção se hospedar o piloto para a equipe. Use somente alunos fictícios nesta etapa. A autenticação adicional da supervisora fica para a etapa anterior ao uso de dados reais.
+Abra [o piloto local](http://localhost:5001) em um navegador que aceite cookies seguros em localhost. Use endereços com caixas acessíveis para receber os códigos de teste e cadastros fictícios de alunos. Em um serviço hospedado, use HTTPS e um servidor WSGI de produção.
 
 O botão **Cadastrar convite** autoriza a conta. Compartilhe o endereço do piloto com quem foi convidado. A própria pessoa solicita o código na página de entrada, e o Supabase envia o e-mail. A desativação bloqueia também as sessões do Ponto de Apoio que estiverem abertas.
 
@@ -49,10 +61,16 @@ Use **Render Hobby sem método de pagamento** com um serviço **Free** e mantenh
 3. Em `PILOT_DATABASE_URL`, preencha a string do **Session pooler**. Preencha também a URL e a chave publicável do Supabase em `PILOT_SUPABASE_URL` e `PILOT_SUPABASE_KEY`, além dos três e-mails iniciais. O Render gera a chave de sessão. O envio dos códigos continua no Supabase Auth, com o SMTP já configurado.
 4. Abra o endereço HTTPS do Render como supervisora. O piloto cria as tabelas em um esquema dedicado chamado `ponto_apoio_pilot` e começa com Ana e Bruno, os alunos fictícios. Confira login e permissões, registre um follow-up e um Drop e verifique se o resumo mantém os registros após uma publicação manual da mesma versão. Compartilhe o link com a equipe depois desse teste.
 
-O blueprint usa **Render Free**, PostgreSQL no Supabase e publicação automática desativada. O banco SQLite local e seus registros ficam no seu computador. Para que o piloto continue gratuito, use o endereço `onrender.com`, o pooler compartilhado e o remetente já configurado. [Publicação no Render](https://render.com/docs/deploy-flask) · [Plano Supabase Free](https://supabase.com/pricing)
+O blueprint em [render.yaml](render.yaml) usa **Render Free**, PostgreSQL no Supabase e publicação automática desativada. Depois de enviar a revisão da branch ao GitHub, publique pelo **Manual Deploy** no Render. Confira o commit em **Deploys** e a página `/entrar` usada na checagem de saúde. [Publicação no Render](https://render.com/docs/deploy-flask) · [Plano Supabase Free](https://supabase.com/pricing)
 
-## Acompanhamento e metas
+## Conferir uma publicação
 
-Reinicie o piloto para criar as tabelas semanais na base existente. Na conta do mentor, abra **Acompanhamento** para registrar outreach, status, follow-up e documentação na semana atual. As atribuições encerradas e as semanas anteriores ficam em leitura. As ações fictícias do teste inicial de transferência continuam no histórico de exemplo. Os totais contam os follow-ups registrados no acompanhamento.
+1. Confira o login da supervisora e do mentor por código de e-mail.
+2. Importe cadastros fictícios, confira o programa e a carteira de destino e verifique se a transferência preserva o histórico e as permissões de cada mentor.
+3. Registre uma interação significativa e um Drop fictício. Confira o resumo por mentor e país, o histórico de Drops e o CSV filtrado como supervisora.
+4. Verifique o histórico geral de Drops. Registros anteriores à migração mantêm a data; os filtros acadêmicos selecionam registros com período cadastrado.
+5. Confira Acompanhamento e Resumo semanal em uma tela estreita, incluindo a rolagem da tabela e o retorno à lista com os filtros selecionados.
 
-Na conta da supervisora, abra **Resumo semanal** para ver os totais da equipe e escolher um mentor. Em **Editar metas**, os valores passam a valer na semana atual e nas seguintes. O follow-up Padrão aparece na contagem geral de follow-ups e fica fora das três metas.
+Na configuração de metas, os valores passam a valer na semana atual e nas seguintes. O follow-up **Padrão** aparece na contagem geral e fica fora das metas de **Personalizados**, **Convites** e **Parabéns**.
+
+Para executar os testes automatizados, consulte [Testes no README](README.md#testes).
