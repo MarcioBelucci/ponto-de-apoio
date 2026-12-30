@@ -1,5 +1,6 @@
 """Acompanhamento e metas semanais do piloto por atribuição de aluno."""
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
@@ -126,14 +127,29 @@ def list_mentors(db, week, current):
 def list_assignments(db, mentor, week):
     start, end = week_bounds(week)
     return db.execute("""
-        SELECT a.id, a.student_id, a.ended_at, s.name AS full_name, s.country, s.student_group, s.group_needs_review,
+        SELECT a.id, a.student_id, a.mentor_id, a.ended_at, s.name AS full_name, s.country, s.student_group, s.group_needs_review,
                w.outreach_type, w.response_status, w.follow_up_day,
                w.doc_initial, w.doc_significant, w.doc_final
         FROM assignments a JOIN demo_students s ON s.id=a.student_id
         LEFT JOIN pilot_weekly_outreach w ON w.assignment_id=a.id AND w.week_start=?
-        WHERE a.mentor_id=? AND a.started_at < ? AND (a.ended_at IS NULL OR a.ended_at > ?)
+        WHERE a.mentor_id=COALESCE(?, a.mentor_id) AND a.started_at < ? AND (a.ended_at IS NULL OR a.ended_at > ?)
         ORDER BY LOWER(s.name), a.id DESC
     """, (week.isoformat(), mentor, end, start)).fetchall()
+
+
+def significant_interactions(assignments):
+    students = {}
+    reached = set()
+    for row in assignments:
+        student_id = row["student_id"]
+        students[student_id] = row["country"].strip() or "Sem país"
+        if row["response_status"] in ("moderate", "impactful"):
+            reached.add(student_id)
+    countries = defaultdict(lambda: [0, 0])
+    for student_id, country in students.items():
+        countries[country][0] += student_id in reached
+        countries[country][1] += 1
+    return dict(reached=len(reached), total=len(students), countries=sorted(countries.items()))
 
 
 def assignment_history(db, assignments):
@@ -178,9 +194,16 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
             view_mentors = [*mentors, mentor]
 
         report = []
+        team_assignments = list_assignments(db, None, week) if supervisor else []
+        mentor_assignments = defaultdict(list)
+        for assignment in team_assignments:
+            mentor_assignments[assignment["mentor_id"]].append(assignment)
         for mentor in mentors:
             goals, followups = mentor_goals(db, mentor["id"], week)
-            report.append(dict(mentor=mentor, goals=goals, followups=followups))
+            interactions = significant_interactions(mentor_assignments[mentor["id"]])
+            report.append(dict(mentor=mentor, goals=goals, followups=followups, interactions=interactions))
+        team_interactions = significant_interactions(team_assignments)
+        selected_interactions = significant_interactions(mentor_assignments[selected_mentor]) if selected_mentor is not None else team_interactions
         totals = [
             dict(day=day, label=label, completed=sum(r["goals"][index]["completed"] for r in report),
                  target=sum(r["goals"][index]["target"] for r in report),
@@ -196,7 +219,7 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
             if not goals:
                 goals, _ = mentor_goals(db, selected_mentor, week)
             terms = normalize_search(search).split()
-            assignments = list_assignments(db, selected_mentor, week)
+            assignments = mentor_assignments[selected_mentor] if supervisor else list_assignments(db, selected_mentor, week)
             student_count = len(assignments)
             rows = [
                 row for row in assignments
@@ -219,6 +242,7 @@ def register_pilot_weekly(app, get_db, list_campaigns, weekly_campaign_coverage)
             show_students=selected_mentor is not None, search=search, filter_options=FILTER_OPTIONS, field_tones=FIELD_TONES,
             filters=filters, mentors=view_mentors, goals=goals, report=report, totals=totals,
             team_followups=sum(row["followups"] for row in report),
+            team_interactions=team_interactions, selected_interactions=selected_interactions,
             students=students, student_count=student_count, total=total, page=page, pages=pages,
             page_size=page_size, page_sizes=WEEKLY_PAGE_SIZES,
             notices=list_notices(db, week), kb_links=list_kb_links(db),

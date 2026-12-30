@@ -50,20 +50,25 @@
 </div>
 
 {% if supervisor %}
+{% macro goal_progress(goal) -%}
+  {{ goal.completed }}/{{ goal.target }}
+  {% if goal.target %}<small>({{ (100 * goal.completed / goal.target)|round|int }}%)</small>{% endif %}
+{%- endmacro %}
 <section class="panel" aria-labelledby="team-report">
   <h2 id="team-report">Metas e follow-ups da equipe</h2>
   <p><a href="{{ url_for('pilot_drops', week=week.isoformat(), mentor=selected_mentor) }}">Ver desistências da semana</a></p>
   <div class="pilot-table-scroll">
     <table>
       <thead>
-        <tr><th scope="col">Mentor</th>{% for goal in totals %}<th scope="col">{{ goal.label }}</th>{% endfor %}<th scope="col">Follow-ups</th></tr>
+        <tr><th scope="col">Mentor</th>{% for goal in totals %}<th scope="col">{{ goal.label }}</th>{% endfor %}<th scope="col">Follow-ups</th><th scope="col">Significativas / alunos</th></tr>
       </thead>
       <tbody>
         {% for row in report %}
           <tr>
             <th scope="row"><a href="{{ url_for('pilot_weekly', week=week.isoformat(), mentor=row.mentor.id) }}">{{ row.mentor.name }}</a></th>
-            {% for goal in row.goals %}<td>{{ goal.completed }}/{{ goal.target }}</td>{% endfor %}
+            {% for goal in row.goals %}<td>{{ goal_progress(goal) }}</td>{% endfor %}
             <td>{{ row.followups }}</td>
+            <td>{{ row.interactions.reached }}/{{ row.interactions.total }}</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -72,11 +77,12 @@
           <th scope="row">Equipe</th>
           {% for goal in totals %}
             <td>
-              {{ goal.completed }}/{{ goal.target }}
+              {{ goal_progress(goal) }}
               {% if not show_students %}{{ goal_students(goal, show_mentor=true) }}{% endif %}
             </td>
           {% endfor %}
           <td data-team-followups>{{ team_followups }}</td>
+          <td>{{ team_interactions.reached }}/{{ team_interactions.total }}</td>
         </tr>
       </tfoot>
     </table>
@@ -93,6 +99,23 @@
       </select>
     </label>
   </form>
+</section>
+<section class="panel" aria-labelledby="significant-by-country">
+  <h2 id="significant-by-country">Interações significativas por país</h2>
+  <p>{{ 'Mentor selecionado' if selected_mentor is not none else 'Equipe inteira' }} · {{ selected_interactions.reached }} de {{ selected_interactions.total }} alunos</p>
+  <p>Conta uma vez por semana cada aluno com resposta Significativa Moderada ou Significativa de Impacto. O total inclui os alunos que estiveram na carteira durante a semana.</p>
+  {% if selected_interactions.countries %}
+    <div class="pilot-table-scroll">
+      <table>
+        <thead><tr><th scope="col">País</th><th scope="col">Significativas / alunos</th></tr></thead>
+        <tbody>
+          {% for country, (reached, total) in selected_interactions.countries %}
+            <tr><th scope="row">{{ country }}</th><td>{{ reached }}/{{ total }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
 </section>
 {% endif %}
 

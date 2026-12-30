@@ -15,17 +15,35 @@
             {% endfor %}
           </select>
         </label>
-        <label>Data na semana
-          <input type="date" name="week" value="{{ filters.get('week', '') }}">
+        {% for field, (label, values) in academic_options.items() %}
+          <label>{{ label }}
+            <select name="{{ field }}">
+              <option value="">Todos</option>
+              {% for value in values %}
+                <option value="{{ value }}"{% if filters.get(field) == value %} selected{% endif %}>{{ value }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endfor %}
+        <label>País
+          <select name="country">
+            <option value="">Todos os países</option>
+            {% for country in countries %}
+              {% set value = country or 'missing' %}
+              <option value="{{ value }}"{% if filters.get('country') == value %} selected{% endif %}>{{ country or 'Sem país' }}</option>
+            {% endfor %}
+          </select>
         </label>
-        <label>Início do bloco
-          <input type="date" name="block_start" value="{{ filters.get('block_start', '') }}">
-        </label>
-        <label>Fim do bloco
-          <input type="date" name="block_end" value="{{ filters.get('block_end', '') }}">
+        <label>Motivo
+          <select name="reason">
+            <option value="">Todos os motivos</option>
+            {% for reason in reasons %}
+              <option value="{{ reason }}"{% if filters.get('reason') == reason %} selected{% endif %}>{{ reason }}</option>
+            {% endfor %}
+          </select>
         </label>
       </div>
-      <p>O bloco inclui todas as semanas que cruzam o intervalo escolhido.</p>
+      {% if filters.get('week') %}<p>Semana civil selecionada no acompanhamento: {{ filters.week }}. Aplicar os filtros abaixo substitui essa seleção.</p>{% endif %}
       <button type="submit" class="button primary">Aplicar filtros</button>
       <a class="button" href="{{ url_for('pilot_drops') }}">Limpar filtros</a>
     </form>
@@ -48,6 +66,16 @@
           <label>Data na semana da desistência
             <input type="date" name="week" value="{{ current_week }}" max="{{ today }}" required>
           </label>
+          {% for field, (label, values) in academic_options.items() %}
+            <label>{{ label }}
+              <select name="{{ field }}" required>
+                <option value="">Selecione</option>
+                {% for value in values %}
+                  <option value="{{ value }}"{% if field == 'academic_year' and value == current_year %} selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          {% endfor %}
           <label>Motivo
             <select name="reason" required>
               <option value="">Selecione um motivo</option>
@@ -65,6 +93,25 @@
     {% endif %}
   </section>
   {% endif %}
+  {% if supervisor and valid_period %}
+    <section class="panel" aria-labelledby="drop-report-title">
+      <h2 id="drop-report-title">Relatório de Drops</h2>
+      <p>{{ total }} desistência(s) no relatório.</p>
+      {% if breakdown %}
+        <div class="pilot-table-scroll">
+          <table>
+            <thead><tr><th scope="col">País</th><th scope="col">Motivo</th><th scope="col">Total</th></tr></thead>
+            <tbody>
+              {% for (country, reason), count in breakdown %}
+                <tr><td>{{ country }}</td><td>{{ reason }}</td><td>{{ count }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <a class="button" href="{{ url_for('pilot_drops', export='csv', **filters) }}">Baixar relatório CSV</a>
+      {% endif %}
+    </section>
+  {% endif %}
   <section class="panel" aria-labelledby="drop-history-title">
     <h2 id="drop-history-title">Histórico de desistências</h2>
     {% if drops %}
@@ -72,14 +119,16 @@
       <div class="pilot-table-scroll">
         <table>
           <thead>
-            <tr><th scope="col">Aluno</th><th scope="col">Mentor</th><th scope="col">Semana iniciada em</th><th scope="col">Motivo</th></tr>
+            <tr><th scope="col">Aluno</th><th scope="col">Mentor</th><th scope="col">País</th><th scope="col">Semana iniciada em</th><th scope="col">Período acadêmico</th><th scope="col">Motivo</th></tr>
           </thead>
           <tbody>
             {% for drop in drops %}
               <tr>
                 <td><a href="{{ url_for('student_details', student_id=drop.student_id) }}">{{ drop.student }}</a></td>
                 <td>{{ drop.mentor }}</td>
+                <td>{{ drop.country or '—' }}</td>
                 <td><time datetime="{{ drop.week_start }}">{{ drop.week_start }}</time></td>
+                <td>{% if drop.academic_year is not none %}{{ drop.academic_year }} · Bloco {{ drop.academic_block }} · Semana {{ drop.academic_week }}{% else %}—{% endif %}</td>
                 <td>{{ drop.reason }}</td>
               </tr>
             {% endfor %}

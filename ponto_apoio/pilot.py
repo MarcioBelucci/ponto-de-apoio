@@ -20,7 +20,7 @@ from ponto_apoio.pilot_campaigns import (
     list_campaigns, register_pilot_campaigns, remove_pending_outside_audience, weekly_campaign_coverage,
 )
 from ponto_apoio.pilot_db import PilotDatabase, utc_timestamp
-from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, register_pilot_drops
+from ponto_apoio.pilot_drops import SCHEMA as DROPS_SCHEMA, migrate_drop_period, register_pilot_drops
 from ponto_apoio.pilot_import import SCHEMA as IMPORT_SCHEMA, register_pilot_import
 from ponto_apoio.pilot_students import (
     DUPLICATE_STUDENT_WARNING, active_mentor, active_mentors, assign_student, has_duplicate_active_student,
@@ -105,6 +105,7 @@ def create_pilot(config=None, email_auth=None):
         raise ValueError("Defina PILOT_DATABASE_URL para usar o PostgreSQL no Render.")
     with closing(PilotDatabase.connect(app.config)) as db, db.transaction():
         db.create_tables(SCHEMA + WEEKLY_SCHEMA + DROPS_SCHEMA + BOARD_SCHEMA + IMPORT_SCHEMA + CAMPAIGN_SCHEMA)
+        migrate_drop_period(db)
         columns = {column[0] for column in db.execute("SELECT * FROM demo_students LIMIT 0").description}
         for column, definition in STUDENT_PROFILE_COLUMNS.items():
             if column not in columns:

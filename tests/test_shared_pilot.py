@@ -572,6 +572,26 @@ class SharedPilotTests(unittest.TestCase):
         self.assertEqual(sum(goal["completed"] for goal in progress), 0)
         self.assertIn(b"data-team-followups>1</td>", supervisor.get("/acompanhamento").data)
 
+    def test_significant_interactions_count_students_once_per_scope_and_group_by_country(self):
+        supervisor, first, second = (self.enter(email) for email in self.emails)
+        with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
+            db.execute("UPDATE demo_students SET country=CASE id WHEN 1 THEN 'Brasil' ELSE 'Chile' END")
+        self.assertEqual(self.save_weekly(first, 1, "response_status", "moderate").status_code, 200)
+        self.assertEqual(self.save_weekly(second, 2, "response_status", "thanks").status_code, 200)
+        response = supervisor.post("/alunos/1/transferir", data={
+            "_csrf": csrf(supervisor.get("/alunos/1")), "mentor": 3,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.save_weekly(second, 3, "response_status", "impactful").status_code, 200)
+        team = supervisor.get("/acompanhamento").get_data(as_text=True)
+        self.assertIn("Equipe inteira · 1 de 2 alunos", team)
+        self.assertIn('<th scope="row">Brasil</th><td>1/1</td>', team)
+        self.assertIn('<th scope="row">Chile</th><td>0/1</td>', team)
+        mentor = supervisor.get("/acompanhamento?mentor=2").get_data(as_text=True)
+        self.assertIn("Mentor selecionado · 1 de 1 alunos", mentor)
+        self.assertNotIn('<th scope="row">Chile</th>', mentor)
+        self.assertNotIn("Interações significativas por país", first.get("/acompanhamento").get_data(as_text=True))
+
     def test_drop_closes_current_assignment_and_preserves_both_mentors_followups(self):
         supervisor, mentor_one, mentor_two = (self.enter(email) for email in self.emails)
         self.assertEqual(self.save_weekly(mentor_one, 1, "follow_up_day", "0").status_code, 200)
@@ -586,7 +606,8 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn(b'<option value="3">Ana Exemplo', form.data)
         self.assertNotIn(b'<option value="1">Ana Exemplo', form.data)
         week = current_week().isoformat()
-        payload = {"_csrf": csrf(form), "assignment_id": 3, "week": week, "reason": "Financeiro"}
+        payload = {"_csrf": csrf(form), "assignment_id": 3, "week": week, "reason": "Financeiro",
+                   "academic_year": current_week().year, "academic_block": 2, "academic_week": 0}
         result = mentor_two.post("/drops", data=payload, follow_redirects=True)
         self.assertIn("Desistência registrada", result.get_data(as_text=True))
         self.assertNotIn(b'<option value="3">Ana Exemplo', result.data)
@@ -613,8 +634,9 @@ class SharedPilotTests(unittest.TestCase):
         duplicate = mentor_two.post("/drops", data=payload, follow_redirects=True)
         self.assertIn("A atribuição não está ativa na sua carteira.", duplicate.get_data(as_text=True))
         with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db:
-            stored = db.execute("SELECT assignment_id, week_start, reason FROM pilot_drops").fetchall()
-            self.assertEqual(stored, [(3, week, "Financeiro")])
+            stored = db.execute("""SELECT assignment_id, week_start, reason, academic_year, academic_block, academic_week
+                                   FROM pilot_drops""").fetchall()
+            self.assertEqual(stored, [(3, week, "Financeiro", current_week().year, 2, 0)])
 
     def test_drop_rejects_unauthorized_and_invalid_requests(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
@@ -623,14 +645,16 @@ class SharedPilotTests(unittest.TestCase):
                        "Falta de recurso tecnológico", "Dificuldade de adaptação", "Não quis relatar", "Outro"):
             self.assertIn(option, form.get_data(as_text=True))
         week = current_week()
-        payload = {"assignment_id": 1, "week": week.isoformat(), "reason": "Outro"}
+        payload = {"assignment_id": 1, "week": week.isoformat(), "reason": "Outro",
+                   "academic_year": week.year, "academic_block": 1, "academic_week": -2}
         self.assertEqual(supervisor.post("/drops", data={
             "_csrf": csrf(supervisor.get("/carteira")), **payload,
         }).status_code, 403)
         payload["_csrf"] = csrf(form)
         for overrides in ({"week": (week - timedelta(weeks=1)).isoformat()},
                           {"week": "2999-01-01"}, {"reason": "inválido"},
-                          {"assignment_id": 2}, {"assignment_id": 999}):
+                          {"assignment_id": 2}, {"assignment_id": 999}, {"academic_week": 8},
+                          {"academic_block": 0}, {"academic_year": ""}):
             with self.subTest(overrides=overrides):
                 rejected = mentor.post("/drops", data={**payload, **overrides}, follow_redirects=True)
                 self.assertIn(b"flash error", rejected.data)
@@ -644,6 +668,7 @@ class SharedPilotTests(unittest.TestCase):
         previous = current - timedelta(weeks=1)
         with closing(sqlite3.connect(self.app.config["PILOT_DATABASE"])) as db, db:
             db.execute("UPDATE assignments SET started_at=? WHERE id=2", (previous.isoformat() + " 03:00:00",))
+            db.execute("UPDATE demo_students SET country=CASE id WHEN 1 THEN 'Brasil' ELSE 'Chile' END")
         for client, assignment, week, reason in (
             (first, 1, current, "Financeiro"),
             (second, 2, previous + timedelta(days=2), "Gathering"),
@@ -651,6 +676,8 @@ class SharedPilotTests(unittest.TestCase):
             client.post("/drops", data={
                 "_csrf": csrf(client.get("/drops")), "assignment_id": assignment,
                 "week": week.isoformat(), "reason": reason,
+                "academic_year": current.year, "academic_block": assignment,
+                "academic_week": 0 if assignment == 1 else -2,
             })
 
         def report(**filters):
@@ -661,14 +688,30 @@ class SharedPilotTests(unittest.TestCase):
         self.assertIn("Ana Exemplo", report(mentor=2))
         self.assertNotIn("Bruno Exemplo", report(mentor=2))
         self.assertIn("Gathering", report(week=(previous + timedelta(days=3)).isoformat()))
-        self.assertNotIn("Financeiro", report(week=previous.isoformat()))
+        self.assertNotIn("<td>Financeiro</td>", report(week=previous.isoformat()))
         block = {"block_start": (previous + timedelta(days=2)).isoformat(), "block_end": current.isoformat()}
         self.assertIn("Ana Exemplo", report(**block))
         self.assertIn("Bruno Exemplo", report(**block))
         self.assertNotIn("Bruno Exemplo", report(mentor=2, **block))
         self.assertIn("Nenhuma desistência corresponde", report(mentor=2, week=previous.isoformat()))
         self.assertIn("Informe o início e o fim", report(block_start=current.isoformat()))
+        self.assertIn("Ana Exemplo", report(academic_year=current.year, academic_block=1, academic_week=0))
+        self.assertNotIn("Bruno Exemplo", report(academic_year=current.year, academic_block=1, academic_week=0))
+        self.assertIn("Bruno Exemplo", report(academic_week=-2))
+        self.assertNotIn("Ana Exemplo", report(academic_week=-2))
         self.assertNotIn(b"Bruno Exemplo", first.get("/drops?mentor=3").data)
+        mentor_history = first.get("/drops?country=Chile&reason=Gathering&academic_week=-2").data
+        self.assertIn(b"Ana Exemplo", mentor_history)
+        self.assertNotIn(b"Filtrar desist", mentor_history)
+        filtered = report(country="Chile", reason="Gathering")
+        self.assertIn("Relatório de Drops", filtered)
+        self.assertIn("Bruno Exemplo", filtered)
+        self.assertNotIn("Ana Exemplo", filtered)
+        exported = supervisor.get("/drops", query_string={"country": "Chile", "reason": "Gathering", "export": "csv"})
+        self.assertIn("relatorio-drops.csv", exported.headers["Content-Disposition"])
+        self.assertIn("Bruno Exemplo;Mentor 2;Chile;", exported.data.decode("utf-8-sig"))
+        self.assertNotIn(b"Ana Exemplo", exported.data)
+        self.assertEqual(first.get("/drops?export=csv").status_code, 403)
 
     def test_weekly_board_shares_pinned_notices_and_persistent_kbs(self):
         supervisor, mentor = (self.enter(email) for email in self.emails[:2])
